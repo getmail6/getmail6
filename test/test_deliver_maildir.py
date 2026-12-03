@@ -20,7 +20,8 @@ def test_deliver_maildir_uses_hard_link(tmp_path):
     maildir = _maildir(tmp_path)
     deliver_maildir(maildir, b'hello\n', 'host')
     new, tmp = _delivered(maildir)
-    assert len(new) == 1 and tmp == []
+    assert len(new) == 1
+    assert tmp == []
 
 
 @pytest.mark.parametrize('exc', [OSError, NotImplementedError, AttributeError])
@@ -33,7 +34,8 @@ def test_deliver_maildir_falls_back_to_rename_without_hard_links(tmp_path, monke
     maildir = _maildir(tmp_path)
     deliver_maildir(maildir, b'hello\n', 'host')
     new, tmp = _delivered(maildir)
-    assert len(new) == 1 and tmp == []
+    assert len(new) == 1
+    assert tmp == []
     with open(os.path.join(maildir, 'new', new[0]), 'rb') as f:
         assert f.read() == b'hello\n'
 
@@ -51,4 +53,5 @@ def test_deliver_maildir_reports_failure_when_rename_fails_too(tmp_path, monkeyp
     with pytest.raises(getmailDeliveryError):
         deliver_maildir(maildir, b'hello\n', 'host')
     new, tmp = _delivered(maildir)
-    assert new == [] and tmp == []
+    assert new == []
+    assert tmp == []
