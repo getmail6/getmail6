@@ -31,7 +31,7 @@ def make_retriever(tmp_path, retriever_class=SimpleIMAPSSLRetriever, **options):
 
 
 @pytest.mark.parametrize('retriever_class', RETRIEVERS)
-@pytest.mark.parametrize('configured,expected', [(None, 300), ('60', 60)])
+@pytest.mark.parametrize(('configured', 'expected'), [(None, 300), ('60', 60)])
 def test_idle_timeout_configuration(tmp_path, retriever_class, configured, expected):
     options = {} if configured is None else {'idle_timeout': configured}
     retriever = make_retriever(tmp_path, retriever_class, **options)
@@ -46,7 +46,7 @@ def test_invalid_idle_timeout(tmp_path, retriever_class, invalid):
         make_retriever(tmp_path, retriever_class, idle_timeout=invalid)
 
 
-@pytest.mark.parametrize('configured,override,expected', [
+@pytest.mark.parametrize(('configured', 'override', 'expected'), [
     (300, None, 300), (60, None, 60), (60, 10, 10),
 ])
 @pytest.mark.parametrize('notification', [False, True])

@@ -295,7 +295,7 @@ def test_smtp_no_infinite_retry(clean_logger):
 
 
 
-from getmailcore._retrieverbases import IMAPRetrieverBase, MultidropIMAPRetrieverBase
+from getmailcore._retrieverbases import IMAPRetrieverBase, MultidropIMAPRetrieverBase, mailbox_names
 
 
 def _make_imap_retriever():
@@ -354,7 +354,7 @@ def test_getmsgpartbyid_no_body_raises_retrieval_error():
 
 
 def test_getmsgpartbyid_response_bad():
-    """Control: if somthing was retrieved let Message raise."""
+    """Control: if something was retrieved let Message raise."""
     r = _make_imap_retriever()
     r._parse_imapuidcmdresponse = lambda cmd, *args: [
         ('1 ()', '?'),
@@ -428,7 +428,7 @@ def test_imap_uidfile_path(tmp_path, monkeypatch, uid_cache, expected):
     assert retriever._uidfile() == (expected and expected.format(**fmt))
 
 
-@pytest.mark.parametrize("stderr, expected", [
+@pytest.mark.parametrize(('stderr', 'expected'), [
     (b"plain ascii\n", "plain ascii"),
     ("Grüße".encode("utf-8"), "Grüße"),
     # e.g. an MDA writing a localized message in ISO-8859-1
@@ -448,7 +448,7 @@ def test_forkchild_stderr_not_utf8(stderr, expected):
     assert child.err == expected
 
 
-@pytest.mark.parametrize("line, expected", [
+@pytest.mark.parametrize(('line', 'expected'), [
     ('(\\HasNoChildren) "/" "INBOX/Sent"', ['INBOX/Sent']),
     ('(\\Noselect \\HasChildren) "/" "Archive"', []),
     # flags are case-insensitive (RFC 3501 section 2.3.2)
@@ -460,5 +460,4 @@ def test_forkchild_stderr_not_utf8(stderr, expected):
     ('(\\HasNoChildren) nil Sent', ['Sent']),
 ])
 def test_imap_mailbox_names(line, expected):
-    from getmailcore._retrieverbases import mailbox_names
     assert mailbox_names([line]) == expected
