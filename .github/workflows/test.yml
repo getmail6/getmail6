@@ -1,0 +1,17 @@
+name: test
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toxenv: [py38, py39, py310, py311, py312, py313, py314]
+    steps:
+    - uses: actions/checkout@v4
+    - uses: astral-sh/setup-uv@v7
+    - run: uvx --with tox-uv tox -e ${{ matrix.toxenv }}
