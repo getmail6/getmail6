@@ -36,12 +36,16 @@ venvtest:
 test: unittests dockertest
 	(cd test && docker compose down) || true
 
+.PHONY: codespell
+codespell:
+	codespell
+
 .PHONY: lint
 lint:
 	ruff check .
 
 .PHONY: check
-check: lint
+check: codespell lint
 	/usr/bin/man -l docs/getmail.1
 	/usr/bin/man -l docs/getmails.1
 	/usr/bin/man -l docs/getmail_fetch.1

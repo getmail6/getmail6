@@ -271,6 +271,33 @@ def is_maildir(d):
     return True
 
 #######################################
+def maildir_from_tmp_to_new(fname_tmp,fname_new):
+    # Move message file from Maildir/tmp to Maildir/new
+    try:
+        # #https://pypi.org/project/getmail_shutils/#description
+        # #Version of getmail using shutil instead of os.link to allow it to be used with a shared destination folder in a VM.
+        # shutil.copyfile(fname_tmp, fname_new)
+        try:
+            os.link(fname_tmp, fname_new)
+        except (OSError, NotImplementedError, AttributeError):
+            # Hard links are not available everywhere (e.g. Android/Termux):
+            # fall back to rename, the file name is unique anyway.
+            os.rename(fname_tmp, fname_new)
+        else:
+            os.unlink(fname_tmp)
+
+    except OSError:
+        signal.alarm(0)
+        try:
+            os.unlink(fname_tmp)
+        except KeyboardInterrupt:
+            raise
+        except Exception:
+            pass
+        raise getmailDeliveryError('failure renaming "%s" to "%s"'
+                                   % (fname_tmp, fname_new))
+
+#######################################
 def deliver_maildir(maildirpath, data, hostname, dcount=None, filemode=0o600):
     '''Reliably deliver a mail message into a Maildir.  Uses Dan Bernstein's
     documented rules for maildir delivery, and the updated naming convention
@@ -345,31 +372,7 @@ def deliver_maildir(maildirpath, data, hostname, dcount=None, filemode=0o600):
         raise getmailDeliveryError('failure writing file %s (%s)'
                                    % (fname_tmp, o))
 
-    # Move message file from Maildir/tmp to Maildir/new
-    try:
-        # #https://pypi.org/project/getmail_shutils/#description
-        # #Version of getmail using shutil instead of os.link to allow it to be used with a shared destination folder in a VM.
-        # shutil.copyfile(fname_tmp, fname_new)
-        try:
-            os.link(fname_tmp, fname_new)
-        except (OSError, NotImplementedError, AttributeError):
-            # Hard links are not available everywhere (e.g. Android/Termux):
-            # fall back to rename, the file name is unique anyway.
-            os.rename(fname_tmp, fname_new)
-        else:
-            os.unlink(fname_tmp)
-
-    except OSError:
-        signal.alarm(0)
-        try:
-            os.unlink(fname_tmp)
-        except KeyboardInterrupt:
-            raise
-        except Exception:
-            pass
-        raise getmailDeliveryError('failure renaming "%s" to "%s"'
-                                   % (fname_tmp, fname_new))
-
+    maildir_from_tmp_to_new(fname_tmp,fname_new)
     # Delivery done
 
     # Cancel alarm
