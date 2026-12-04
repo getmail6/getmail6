@@ -467,17 +467,7 @@ def test_imap(destination_type, destination_init):
             )
         p = multiprocessing.Process(target=get_getmail, args=())
         p.start()
-        mock_tcp.accept()
-        mock_tcp.send("* OK\r\n")
-        tag = mock_tcp.expect("([^ ]*) CAPABILITY").group(1)
-        mock_tcp.send(imap_reply_capability(tag))
-        tag = mock_tcp.expect('([^ ]*) LOGIN account_name "my_mail_password"').group(1)
-        mock_tcp.send(imap_reply_login(tag))
-        tag = mock_tcp.expect("([^ ]*) CAPABILITY").group(1)
-        mock_tcp.send(imap_reply_capability(tag))
-        tag = mock_tcp.expect("([^ ]*) CAPABILITY").group(1)
-        mock_tcp.send(imap_reply_capability(tag))
-        tag = mock_tcp.expect("([^ ]*) EXAMINE INBOX").group(1)
+        tag = imap_login(mock_tcp, "EXAMINE INBOX")
         mock_tcp.send(imap_reply_examine_inbox(tag, exists=2, uidvalidity=1))
         tag = mock_tcp.expect(r"([^ ]*) FETCH 1:2 \(UID RFC822.SIZE\)").group(1)
         mock_tcp.send(imap_reply_fetch_s(tag, 1, (FetchSize(1, 3), (FetchSize(2, 3)))))
@@ -526,17 +516,7 @@ def test_full_imap():
             )
         p = multiprocessing.Process(target=get_getmail, args=())
         p.start()
-        mock_tcp.accept()
-        mock_tcp.send("* OK\r\n")
-        tag = mock_tcp.expect("([^ ]*) CAPABILITY").group(1)
-        mock_tcp.send(imap_reply_capability(tag))
-        tag = mock_tcp.expect('([^ ]*) LOGIN account_name "my_mail_password"').group(1)
-        mock_tcp.send(imap_reply_login(tag))
-        tag = mock_tcp.expect("([^ ]*) CAPABILITY").group(1)
-        mock_tcp.send(imap_reply_capability(tag))
-        tag = mock_tcp.expect("([^ ]*) CAPABILITY").group(1)
-        mock_tcp.send(imap_reply_capability(tag))
-        tag = mock_tcp.expect("([^ ]*) LIST  *").group(1)
+        tag = imap_login(mock_tcp, "LIST  *")
         mock_tcp.send(f'* LIST (\\HasNoChildren) "/" INBOX\r\n{tag} OK List completed\r\n')
         tag = mock_tcp.expect("([^ ]*) SELECT INBOX").group(1)
         mock_tcp.send(textwrap.dedent(
@@ -564,6 +544,24 @@ def test_full_imap():
         mock_tcp.send(imap_reply_logout(tag))
         mock_tcp.close()
         p.join()
+
+
+def imap_login(mock_tcp, next_command):
+    """Accept a connection, answer CAPABILITY and LOGIN (how many CAPABILITY
+    commands are sent depends on the Python version) and return the tag
+    of the next_command that follows."""
+    mock_tcp.accept()
+    mock_tcp.send("* OK\r\n")
+    while True:
+        m = mock_tcp.expect(
+            f'([^ ]*) (CAPABILITY|LOGIN account_name "my_mail_password"|{next_command})')
+        tag, command = m.group(1), m.group(2)
+        if command == "CAPABILITY":
+            mock_tcp.send(imap_reply_capability(tag))
+        elif command.startswith("LOGIN"):
+            mock_tcp.send(imap_reply_login(tag))
+        else:
+            return tag
 
 
 def imap_idle_login_select(mock_tcp):
