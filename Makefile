@@ -44,8 +44,12 @@ codespell:
 lint:
 	ruff check .
 
+.PHONY: tox
+tox:
+	uvx --with tox-uv tox -p auto
+
 .PHONY: check
-check: codespell lint
+check: codespell lint tox
 	/usr/bin/man -l docs/getmail.1
 	/usr/bin/man -l docs/getmails.1
 	/usr/bin/man -l docs/getmail_fetch.1

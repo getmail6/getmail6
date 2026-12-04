@@ -1,3 +1,13 @@
+Version 6.21.04
+TODO
+    - fix PLR0915 Too many statements (ruff)
+    - CI: run tests across Python 3.8-3.14 via tox-uv (yarikoptic/enh-tox-ci)
+    - Make lint checks run (again) + fix typos and make ruff-clean (yarikoptic/enh-codespell)
+    - fix #177: fall back to rename when Maildir delivery cannot hard link (syahra712/fix/maildir-link-fallback)
+    - Make mock IMAP tests independent of CAPABILITY count (syahra712/fix/maildir-link-fallback)
+    - getmail_fetch: fix the -m/--message option (syahra712/fix-fetch-message-option)
+    - Skip tests which require network when network is not available (Dick Marinus)
+
 Version 6.21.03
 23.November.2026
    - fix #298 Include test/spam.eml in MANIFEST.in 
