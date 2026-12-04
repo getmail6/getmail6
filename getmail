@@ -662,7 +662,7 @@ The comma (`,`) gets converted to the IMAP flag char `\`.  A lone `,` is "\Seen"
         overrides.add_option(
             '--only-oldmail-file',
             dest='override_only_oldmail_file', action='store_true',
-            help='generates an oldmail file of mails now on server without retreiving them (neither in the future, due to the generated oldmail file)'
+            help='generates an oldmail file of mails now on server without retrieving them (neither in the future, due to the generated oldmail file)'
         )
         overrides.add_option(
             '-m', '--mark-read',
