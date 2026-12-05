@@ -2704,12 +2704,10 @@ localpart_translate = ('mailhostaccount-', '')
     <li>
         only_oldmail_file
         (<a href="#parameter-boolean">boolean</a>)
-        &mdash; if set, getmail will not retrieve mails but only update the oldmail file with mails currently on the server.
-        With read_all set to false, later runs skip the recorded messages.
-        During a migration, this option does not check which messages were
-        actually copied to the destination. If new mail arrived after your
-        initial copy, using this option now can mark that mail as delivered
-        too.
+        &mdash; if set, getmail will not retrieve mails but only update the oldmail file with mails currently on the server,
+        if <span class="file">read_all</span> is set to false.
+        Mails are marked as delivered without delivering them.
+        Mails that were delivered before setting this option are not touched.
         <span class="file">--only-oldmail-file</span> in the command line.
         Default: False.
     </li>

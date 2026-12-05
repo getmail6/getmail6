@@ -7,6 +7,8 @@ TODO
     - Make mock IMAP tests independent of CAPABILITY count (syahra712/fix/maildir-link-fallback)
     - getmail_fetch: fix the -m/--message option (syahra712/fix-fetch-message-option)
     - Skip tests which require network when network is not available (Dick Marinus)
+    - fix: no stale PKG-INFO, shebang to executable pypi.sh, no executable for MANIFEST.in (yarikoptic:bf-no-pkg-info)
+    - fix documentation regrading migration cutoff for only_oldmail_file (trailwwww-cell)
 
 Version 6.21.03
 23.November.2026
