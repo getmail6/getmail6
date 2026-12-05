@@ -1958,6 +1958,18 @@ Using getmail as an MDA
 
  $ getmail_mbox $HOME/mail/inbox
 
+Retrieving local test messages
+
+    [retriever]
+    type = SimpleLocalRetriever
+    path = /path/to/test-messages
+
+Use a private directory containing one complete email per regular file,
+separate from the destination and state directory. Leave the files unchanged
+during a run. Directories and symlinks are skipped. With read_all disabled,
+unchanged files already delivered are skipped. With delete enabled, use
+disposable copies.
+
 Using getmail_fetch to retrieve mail from scripts
 
    getmail includes the getmail_fetch helper script, which allows you to

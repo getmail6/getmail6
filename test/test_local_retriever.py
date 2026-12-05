@@ -1,0 +1,32 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def test_local_retrieval_skips_delivered_messages(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    message = source / "first.eml"
+    message.write_bytes(b"From: sender@example.org\nSubject: migration test\n\nbody\n")
+    target = tmp_path / "maildir"
+    for subdir in ("tmp", "new", "cur"):
+        (target / subdir).mkdir(parents=True)
+    config = tmp_path / "getmailrc"
+    config.write_text(
+        f"[retriever]\ntype = SimpleLocalRetriever\npath = {source}\n"
+        f"[destination]\ntype = Maildir\npath = {target}/\n"
+        "[options]\nread_all = false\ndelete = false\n"
+    )
+    root = Path(__file__).resolve().parents[1]
+    for _ in range(2):
+        result = subprocess.run(
+            [sys.executable, str(root / "getmail"), "--getmaildir", str(tmp_path)],
+            env=dict(os.environ, PYTHONPATH=str(root)), capture_output=True,
+            text=True, timeout=20,
+        )
+        assert result.returncode == 0, result.stderr + result.stdout
+    delivered = list((target / "new").iterdir())
+    assert len(delivered) == 1
+    assert b"Subject: migration test" in delivered[0].read_bytes()
+    assert message.exists()
