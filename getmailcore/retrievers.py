@@ -23,10 +23,13 @@ Currently implemented:
 '''
 
 import os
+import hashlib
+import stat
 import poplib
 import imaplib
 import types
 
+from getmailcore.message import Message
 from getmailcore.exceptions import *
 from getmailcore.constants import *
 from getmailcore.utilities import *
@@ -43,6 +46,7 @@ __all__ = [
     'MultidropSDPSRetriever',
     'SimpleIMAPRetriever',
     'SimpleIMAPSSLRetriever',
+    'SimpleLocalRetriever',
     'SimplePOP3Retriever',
     'SimplePOP3SSLRetriever',
 ]
@@ -585,3 +589,72 @@ class MultidropIMAPSSLRetriever(MultidropIMAPRetrieverBase, IMAPSSLinitMixIn):
         self.log.trace()
         self.log.info('MultidropIMAPSSLRetriever(%s)' % self._confstring()
                       + os.linesep)
+
+class SimpleLocalRetriever(RetrieverSkeleton):
+    """Read individual messages from a local test directory."""
+    _confitems = (
+        ConfInstance(name='configparser', required=False),
+        ConfDirectory(name='getmaildir', required=False, default='~/.getmail/'),
+        ConfDirectory(name='path'),
+    )
+    received_by = localhostname()
+    received_with = 'local'
+    mailboxes = (None,)
+
+    def initialize(self, options):
+        # Namespace the delivery history by the canonical source directory.
+        location = os.fsencode(os.path.realpath(self.conf['path']))
+        self.conf.update(server='local', port=0,
+                         username=hashlib.sha256(location).hexdigest())
+        super().initialize(options)
+        self.received_from = 'localhost'
+
+    def select_mailbox(self, mailbox):
+        self.mailbox_selected = mailbox
+        self.read_oldmailfile(mailbox)
+        self.paths = {}
+        with os.scandir(self.conf['path']) as entries:
+            for entry in sorted(entries, key=lambda item: item.name):
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                info = entry.stat(follow_symlinks=False)
+                key = self._file_id(entry.name, info)
+                self.paths[key] = entry.path
+                self.msgsizes[key] = info.st_size
+                self.msgnum_by_msgid[key] = len(self.paths)
+        self.sorted_msgnum_msgid = [(num, key) for key, num in self.msgnum_by_msgid.items()]
+
+    @staticmethod
+    def _file_id(name, info):
+        return '%s-%x-%x-%x-%x' % (os.fsencode(name).hex(), info.st_dev,
+                                     info.st_ino, info.st_mtime_ns, info.st_size)
+
+    def _check_file(self, msgid, info):
+        if (not stat.S_ISREG(info.st_mode) or
+                self._file_id(os.path.basename(self.paths[msgid]), info) != msgid):
+            raise getmailRetrievalError('Local message changed since directory scan')
+
+    def _getmsgbyid(self, msgid):
+        try:
+            descriptor = os.open(self.paths[msgid], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(descriptor, 'rb') as message:
+                self._check_file(msgid, os.fstat(descriptor))
+                result = Message(fromfile=message)
+                self._check_file(msgid, os.fstat(descriptor))
+                return result
+        except OSError as error:
+            raise getmailRetrievalError(str(error))
+
+    _getheaderbyid = _getmsgbyid
+
+    def _flagmsgbyid(self, msgid):
+        path = self.paths[msgid]
+        try:
+            self._check_file(msgid, os.lstat(path))
+            os.unlink(path)
+        except OSError as error:
+            raise getmailRetrievalError(str(error))
+        return True
+
+    def showconf(self):
+        self.log.info('SimpleLocalRetriever(%s)' % self._confstring() + os.linesep)

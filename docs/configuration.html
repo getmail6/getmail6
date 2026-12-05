@@ -3526,6 +3526,14 @@ $ getmail_mbox $HOME/mail/inbox
 </pre>
 
 <!-- ********************************************************************** -->
+<h2 id="local-test-messages">Retrieving local test messages</h2>
+<p>Use a private directory containing one complete email per regular file. Keep the destination and getmail state directory separate from the input. Finish writing files before starting getmail and leave them unchanged during the run. Subdirectories and symbolic links are skipped.</p>
+<pre>[retriever]
+type = SimpleLocalRetriever
+path = /path/to/test-messages
+</pre>
+<p>Use your usual destination and filter configuration. With read_all disabled, unchanged files already delivered are skipped on later runs. The delete option removes processed source files; use disposable copies for testing.</p>
+
 <h2 id="running-fetch">Using getmail_fetch to retrieve mail from scripts</h2>
 <p>
     getmail includes the <span class="file">getmail_fetch</span>
