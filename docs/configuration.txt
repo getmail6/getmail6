@@ -1538,7 +1538,11 @@ Creating a getmail rc file
        --to-oldmail-on-each-mail in the command line. Default: False.
      * only_oldmail_file (boolean) — if set, getmail will not retrieve mails
        but only update the oldmail file with mails currently on the server.
-       These mails will not be retrieved as long as the oldmail file exists.
+       With read_all set to false, later runs skip the recorded messages.
+       During a migration, this option does not check which messages were
+       actually copied to the destination. If new mail arrived after your
+       initial copy, using this option now can mark that mail as delivered
+       too.
        --only-oldmail-file in the command line. Default: False.
      * skip_imap_fetch_size (boolean) — will skip fetching RFC822.SIZE. This
        speeds up mail checks, particularly with a davmail proxies.
