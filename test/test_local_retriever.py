@@ -24,6 +24,7 @@ def test_local_retrieval_skips_delivered_messages(tmp_path):
             [sys.executable, str(root / "getmail"), "--getmaildir", str(tmp_path)],
             env=dict(os.environ, PYTHONPATH=str(root)), capture_output=True,
             text=True, timeout=20,
+            check=False,
         )
         assert result.returncode == 0, result.stderr + result.stdout
     delivered = list((target / "new").iterdir())

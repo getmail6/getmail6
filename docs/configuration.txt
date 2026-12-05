@@ -47,6 +47,7 @@
                          * MultidropSDPSRetriever
                          * MultidropIMAPRetriever
                          * MultidropIMAPSSLRetriever
+                         * SimpleLocalRetriever
                     * Retriever examples
                     * Creating the [destination] section
                     *    * Maildir
@@ -272,6 +273,8 @@ Creating a getmail rc file
        accounts.
      * MultidropIMAPSSLRetriever — same as MultidropIMAPRetriever, but uses
        SSL encryption.
+     * SimpleLocalRetriever — Retrieve mails from a local directory. Intended
+       for testing.
 
     What is a "multidrop" mailbox? How do I know if I have one?
 
@@ -802,6 +805,14 @@ Creating a getmail rc file
      * ssl_fingerprints (tuple of quoted strings) — see SSL Certificate
        Validation and Server Parameters for definition
      * imap_search (string) — see SimpleIMAPRetriever for definition.
+
+    SimpleLocalRetriever
+
+   The SimpleLocalRetriever class takes the local directory path from which
+   to retrieve mails. Intended for testing.
+
+     * path (string) — the source path of a directory from where to retrieve
+       mails.
 
   Retriever examples
 
@@ -1960,15 +1971,23 @@ Using getmail as an MDA
 
 Retrieving local test messages
 
-    [retriever]
-    type = SimpleLocalRetriever
-    path = /path/to/test-messages
+   Using SimpleLocalRetriever one can retreive messages from a local
+   directory. Provide path to a directory containing raw email files. Keep
+   the destination and getmail configuration directory separate.
+   Subdirectories and symbolic links are skipped.
 
-Use a private directory containing one complete email per regular file,
-separate from the destination and state directory. Leave the files unchanged
-during a run. Directories and symlinks are skipped. With read_all disabled,
-unchanged files already delivered are skipped. With delete enabled, use
-disposable copies.
+   When populating path and using SimpleLocalRetriever on it, make sure to
+   finish writing files before starting getmail, and also leave them
+   unchanged during the getmail run.
+
+ [retriever]
+ type = SimpleLocalRetriever
+ path = /path/to/test-messages
+
+   Use your usual destination and filter configuration. With read_all
+   disabled, unchanged files already delivered are skipped on later runs. The
+   delete option removes processed source files; use disposable copies for
+   testing.
 
 Using getmail_fetch to retrieve mail from scripts
 

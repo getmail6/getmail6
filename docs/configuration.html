@@ -86,6 +86,7 @@ Please refer to the git history regarding who changed what and when in this file
                     <li><a href="configuration.html#retriever-multidropsdps">MultidropSDPSRetriever</a></li>
                     <li><a href="configuration.html#retriever-multidropimap">MultidropIMAPRetriever</a></li>
                     <li><a href="configuration.html#retriever-multidropimapssl">MultidropIMAPSSLRetriever</a></li>
+                    <li><a href="configuration.html#retriever-simplelocal">SimpleLocalRetriever</a></li>
                     </ul>
                 </li>
                 <li><a href="configuration.html#retriever-examples">Retriever examples</a></li>
@@ -448,6 +449,10 @@ parameter = (
     <li>
         <a href="#retriever-multidropimapssl">MultidropIMAPSSLRetriever</a>
         &mdash; same as MultidropIMAPRetriever, but uses SSL encryption.
+    </li>
+    <li>
+        <a href="#retriever-simplelocal">SimpleLocalRetriever</a>
+        &mdash; Retrieve mails from a local directory. Intended for <a href='#local-test-messages'>testing</a>.
     </li>
 </ul>
 
@@ -1413,6 +1418,20 @@ envelope_recipient = delivered-to:1
         for definition.
     </li>
 </ul>
+
+<h4 id="retriever-simplelocal">SimpleLocalRetriever</h4>
+<p>
+    The SimpleLocalRetriever class takes the local directory path from which to retrieve mails.
+    Intended for <a href='#local-test-messages'>testing</a>.
+</p>
+<ul>
+    <li>
+        path
+        (<a href="#parameter-string">string</a>)
+        &mdash; the source path of a directory from where to retrieve mails.
+    </li>
+</ul>
+
 
 <h3 id="retriever-examples">Retriever examples</h3>
 <p>
@@ -3529,13 +3548,26 @@ $ getmail_mbox $HOME/mail/inbox
 
 <!-- ********************************************************************** -->
 <h2 id="local-test-messages">Retrieving local test messages</h2>
-<p>Use a private directory containing one complete email per regular file. Keep the destination and getmail state directory separate from the input. Finish writing files before starting getmail and leave them unchanged during the run. Subdirectories and symbolic links are skipped.</p>
+<p>
+    Using <span class="file">SimpleLocalRetriever</span> one can retreive messages from a local directory.
+    Provide <span class="file">path</span> to a directory containing raw email files.
+    Keep the destination and getmail configuration directory separate.
+    Subdirectories and symbolic links are skipped.
+</p>
+<p>
+    When populating <span class="file">path</span> and using <span class="file">SimpleLocalRetriever</span> on it,
+    make sure to finish writing files before starting getmail, and also leave them unchanged during the getmail run.
+</p>
 <pre>[retriever]
 type = SimpleLocalRetriever
 path = /path/to/test-messages
 </pre>
-<p>Use your usual destination and filter configuration. With read_all disabled, unchanged files already delivered are skipped on later runs. The delete option removes processed source files; use disposable copies for testing.</p>
+<p>
+Use your usual destination and filter configuration. With <span class="file">read_all</span> disabled, unchanged files already delivered are skipped on later runs.
+The <span class="file">delete</span> option removes processed source files; use disposable copies for testing.
+</p>
 
+<!-- ********************************************************************** -->
 <h2 id="running-fetch">Using getmail_fetch to retrieve mail from scripts</h2>
 <p>
     getmail includes the <span class="file">getmail_fetch</span>
