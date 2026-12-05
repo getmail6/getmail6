@@ -1971,7 +1971,7 @@ Using getmail as an MDA
 
 Retrieving local test messages
 
-   Using SimpleLocalRetriever one can retreive messages from a local
+   Using SimpleLocalRetriever one can retrieve messages from a local
    directory. Provide path to a directory containing raw email files. Keep
    the destination and getmail configuration directory separate.
    Subdirectories and symbolic links are skipped.
