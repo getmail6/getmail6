@@ -1,5 +1,5 @@
 Version 6.21.04
-TODO
+11.December.2026
     - fix PLR0915 Too many statements (ruff)
     - CI: run tests across Python 3.8-3.14 via tox-uv (yarikoptic/enh-tox-ci)
     - Make lint checks run (again) + fix typos and make ruff-clean (yarikoptic/enh-codespell)
