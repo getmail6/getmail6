@@ -20,6 +20,7 @@ import os
 import re
 import smtplib
 import types
+import copy
 import email.utils as Utils
 
 import pwd
@@ -47,6 +48,45 @@ def exit_with(stderr,errmsg):
     stderr.flush()
     os.fsync(stderr.fileno())
     os._exit(127)
+
+def send_message_unmangled(server, msg, from_addr, to_addrs):
+    """Like smtplib.SMTP.send_message(), but body lines starting with "From "
+    are not turned into ">From ": smtplib's BytesGenerator always mangles them
+    (the mbox convention), which is wrong for SMTP/LMTP."""
+    server.ehlo_or_helo_if_needed()
+    if to_addrs is None:
+        # same Resent- handling as send_message()
+        resent = msg.get_all('Resent-Date')
+        if resent is None or len(resent) == 0:
+            header_prefix = ''
+        elif len(resent) == 1:
+            header_prefix = 'Resent-'
+        else:
+            raise ValueError(
+                "message has more than one 'Resent-' header block")
+        addr_fields = [f for f in (msg[header_prefix + 'To'],
+                                   msg[header_prefix + 'Bcc'],
+                                   msg[header_prefix + 'Cc'])
+                       if f is not None]
+        to_addrs = [a[1] for a in Utils.getaddresses(addr_fields)]
+    msg = copy.copy(msg)    # so we can delete the Bcc headers
+    del msg['Bcc']
+    del msg['Resent-Bcc']
+    policy = msg.policy.clone(mangle_from_=False, linesep='\r\n')
+    mail_options = ()
+    try:
+        ''.join([from_addr, *to_addrs]).encode('ascii')
+    except UnicodeEncodeError:
+        if not server.has_extn('smtputf8'):
+            raise smtplib.SMTPNotSupportedError(
+                'One or more source or delivery addresses require'
+                ' internationalized email support, but the server does not'
+                ' advertise the required SMTPUTF8 capability'
+            )
+        policy = policy.clone(utf8=True)
+        mail_options = ('SMTPUTF8', 'BODY=8BITMIME')
+    return server.sendmail(from_addr, to_addrs,
+                           msg.as_bytes(policy=policy), mail_options)
 
 #######################################
 class DeliverySkeleton(ConfigurableBase):
@@ -721,7 +761,8 @@ class MDA_lmtp(DeliverySkeleton):
 
     def __send(self, msg, sender, recipient, _retrying=False):
         try:
-            rcpt = self.server.send_message(msg, sender, recipient)
+            rcpt = send_message_unmangled(
+                self.server, msg, sender, recipient)
         except (smtplib.SMTPServerDisconnected, smtplib.SMTPSenderRefused) as err:
             if _retrying:
                 raise
@@ -797,7 +838,8 @@ class MDA_smtp(DeliverySkeleton):
 
     def __send(self, msg, sender, recipient, _retrying=False):
         try:
-            rcpt = self.server.send_message(msg, sender, recipient)
+            rcpt = send_message_unmangled(
+                self.server, msg, sender, recipient)
         except (smtplib.SMTPServerDisconnected, smtplib.SMTPSenderRefused) as err:
             if _retrying:
                 raise
