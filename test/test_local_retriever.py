@@ -3,6 +3,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from getmailcore.exceptions import getmailOperationError
+from getmailcore.retrievers import SimpleLocalRetriever
+
 
 def test_local_retrieval_skips_delivered_messages(tmp_path):
     source = tmp_path / "source"
@@ -31,3 +36,14 @@ def test_local_retrieval_skips_delivered_messages(tmp_path):
     assert len(delivered) == 1
     assert b"Subject: migration test" in delivered[0].read_bytes()
     assert message.exists()
+
+
+def test_local_source_disappears_before_scan(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    retriever = SimpleLocalRetriever(path=str(source), getmaildir=str(tmp_path))
+    retriever.initialize({})
+    source.rmdir()
+
+    with pytest.raises(getmailOperationError, match="source"):
+        retriever.select_mailbox(None)
