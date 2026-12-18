@@ -613,15 +613,18 @@ class SimpleLocalRetriever(RetrieverSkeleton):
         self.mailbox_selected = mailbox
         self.read_oldmailfile(mailbox)
         self.paths = {}
-        with os.scandir(self.conf['path']) as entries:
-            for entry in sorted(entries, key=lambda item: item.name):
-                if not entry.is_file(follow_symlinks=False):
-                    continue
-                info = entry.stat(follow_symlinks=False)
-                key = self._file_id(entry.name, info)
-                self.paths[key] = entry.path
-                self.msgsizes[key] = info.st_size
-                self.msgnum_by_msgid[key] = len(self.paths)
+        try:
+            with os.scandir(self.conf['path']) as entries:
+                for entry in sorted(entries, key=lambda item: item.name):
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    info = entry.stat(follow_symlinks=False)
+                    key = self._file_id(entry.name, info)
+                    self.paths[key] = entry.path
+                    self.msgsizes[key] = info.st_size
+                    self.msgnum_by_msgid[key] = len(self.paths)
+        except OSError as error:
+            raise getmailOperationError(str(error)) from error
         self.sorted_msgnum_msgid = [(num, key) for key, num in self.msgnum_by_msgid.items()]
 
     @staticmethod
