@@ -1,9 +1,11 @@
 import email
 import smtplib
+import typing
 
 import pytest
 
 from getmailcore.destinations import MDA_lmtp, MDA_smtp
+from getmailcore.destinations import send_message_unmangled
 
 RAW = (
     b'From: a@example.com\r\n'
@@ -18,7 +20,7 @@ RAW = (
 
 class FakeServer(smtplib.SMTP):
     """Real send_message(), but the bytes are captured instead of sent."""
-    sent = []
+    sent:typing.ClassVar = []
 
     def __init__(self, *args, **kwargs):
         pass
@@ -46,7 +48,7 @@ class FakeMessage:
         return self._msg
 
 
-@pytest.mark.parametrize('cls, attr', [(MDA_lmtp, 'LMTP'), (MDA_smtp, 'SMTP')])
+@pytest.mark.parametrize('cls attr'.split(), [(MDA_lmtp, 'LMTP'), (MDA_smtp, 'SMTP')])
 def test_from_lines_are_not_mangled(monkeypatch, cls, attr):
     FakeServer.sent = []
     monkeypatch.setattr(smtplib, attr, FakeServer)
@@ -61,7 +63,7 @@ def test_from_lines_are_not_mangled(monkeypatch, cls, attr):
 
 class EnvelopeServer(FakeServer):
     """Captures the envelope and bytes of every sendmail() call."""
-    calls = []
+    calls:typing.ClassVar = []
 
     def sendmail(self, from_addr, to_addrs, msg, mail_options=(),
                  rcpt_options=()):
@@ -71,14 +73,13 @@ class EnvelopeServer(FakeServer):
 
 
 @pytest.mark.parametrize('raw', [
-    b'From: a@example.com\r\nTo: b@example.com\r\nCc: c@example.com\r\n'
-    b'Bcc: d@example.com\r\n\r\nbody\r\n',
-    b'From: a@example.com\r\nTo: b@example.com\r\n'
+    (b'From: a@example.com\r\nTo: b@example.com\r\nCc: c@example.com\r\n'
+    b'Bcc: d@example.com\r\n\r\nbody\r\n'),
+    (b'From: a@example.com\r\nTo: b@example.com\r\n'
     b'Resent-Date: Mon, 1 Jan 2024 00:00:00 +0000\r\n'
-    b'Resent-To: r@example.com\r\nResent-Bcc: s@example.com\r\n\r\nbody\r\n',
+    b'Resent-To: r@example.com\r\nResent-Bcc: s@example.com\r\n\r\nbody\r\n'),
 ])
 def test_same_envelope_as_send_message(raw):
-    from getmailcore.destinations import send_message_unmangled
     server = EnvelopeServer()
     EnvelopeServer.calls = []
     server.send_message(email.message_from_bytes(raw), 'a@example.com', None)
