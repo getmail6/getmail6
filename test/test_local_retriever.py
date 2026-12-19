@@ -49,7 +49,8 @@ def test_local_source_disappears_before_scan(tmp_path):
         retriever.select_mailbox(None)
 
 
-def test_local_rescan_drops_removed_files(tmp_path):
+@pytest.mark.parametrize("operation", ["getmsgsize", "getheader", "getmsg", "delmsg"])
+def test_local_rescan_drops_removed_files(tmp_path, operation):
     source = tmp_path / "source"
     source.mkdir()
     message = source / "old.eml"
@@ -58,6 +59,7 @@ def test_local_rescan_drops_removed_files(tmp_path):
     retriever.initialize({})
     retriever.select_mailbox(None)
     old_id = retriever[0]
+    retriever.getheader(old_id)
 
     message.unlink()
     replacement = source / "new.eml"
@@ -68,4 +70,5 @@ def test_local_rescan_drops_removed_files(tmp_path):
     assert retriever[0] != old_id
     assert retriever.getmsgsize(retriever[0]) == replacement.stat().st_size
     with pytest.raises(getmailOperationError, match="no such message"):
-        retriever.getmsgsize(old_id)
+        getattr(retriever, operation)(old_id)
+    assert replacement.exists()
