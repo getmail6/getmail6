@@ -625,6 +625,7 @@ class SimpleLocalRetriever(RetrieverSkeleton):
                     sizes[key] = info.st_size
         except OSError as error:
             raise getmailOperationError(str(error)) from error
+        self.headercache.clear()
         self.paths = paths
         self.msgsizes = sizes
         self.sorted_msgnum_msgid = list(enumerate(paths, start=1))
@@ -635,6 +636,12 @@ class SimpleLocalRetriever(RetrieverSkeleton):
         return '%s-%x-%x-%x-%x' % (os.fsencode(name).hex(), info.st_dev,
                                      info.st_ino, info.st_mtime_ns, info.st_size)
 
+    def _message_path(self, msgid):
+        try:
+            return self.paths[msgid]
+        except KeyError:
+            raise getmailOperationError('no such message ID %s' % msgid) from None
+
     def _check_file(self, msgid, info):
         if (not stat.S_ISREG(info.st_mode) or
                 self._file_id(os.path.basename(self.paths[msgid]), info) != msgid):
@@ -642,7 +649,7 @@ class SimpleLocalRetriever(RetrieverSkeleton):
 
     def _getmsgbyid(self, msgid):
         try:
-            descriptor = os.open(self.paths[msgid], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            descriptor = os.open(self._message_path(msgid), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
             with os.fdopen(descriptor, 'rb') as message:
                 self._check_file(msgid, os.fstat(descriptor))
                 result = Message(fromfile=message)
@@ -654,7 +661,7 @@ class SimpleLocalRetriever(RetrieverSkeleton):
     _getheaderbyid = _getmsgbyid
 
     def _flagmsgbyid(self, msgid):
-        path = self.paths[msgid]
+        path = self._message_path(msgid)
         try:
             self._check_file(msgid, os.lstat(path))
             os.unlink(path)
