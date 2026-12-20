@@ -72,3 +72,19 @@ def test_local_rescan_drops_removed_files(tmp_path, operation):
     with pytest.raises(getmailOperationError, match="no such message"):
         getattr(retriever, operation)(old_id)
     assert replacement.exists()
+
+
+def test_local_retry_after_failed_scan_with_delivery_history(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    retriever = SimpleLocalRetriever(path=str(source), getmaildir=str(tmp_path))
+    retriever.initialize({})
+    Path(retriever._oldmail_filename(None)).write_bytes(b"delivered\x001700000000\n")
+    source.rmdir()
+
+    with pytest.raises(getmailOperationError):
+        retriever.select_mailbox(None)
+
+    source.mkdir()
+    retriever.select_mailbox(None)
+    assert retriever.oldmail["delivered"] == 1700000000

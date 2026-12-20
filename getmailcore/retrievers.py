@@ -610,8 +610,6 @@ class SimpleLocalRetriever(RetrieverSkeleton):
         self.received_from = 'localhost'
 
     def select_mailbox(self, mailbox):
-        self.mailbox_selected = mailbox
-        self.read_oldmailfile(mailbox)
         paths = {}
         sizes = {}
         try:
@@ -625,6 +623,8 @@ class SimpleLocalRetriever(RetrieverSkeleton):
                     sizes[key] = info.st_size
         except OSError as error:
             raise getmailOperationError(str(error)) from error
+        self.mailbox_selected = mailbox
+        self.read_oldmailfile(mailbox)
         self.headercache.clear()
         self.paths = paths
         self.msgsizes = sizes
