@@ -14,6 +14,7 @@ import email
 import email.errors as Errors
 import email.utils as Utils
 import email.parser as Parser
+from email.policy import Compat32
 from email.generator import Generator
 from email.header import Header
 
@@ -69,6 +70,29 @@ def corrupt_message(why, fromlines=None, fromstring=None):
     return msg
 
 #######################################
+class _VerbatimHeaders(Compat32):
+    """compat32, but a parsed header is written out byte for byte as it arrived (only the line ending changes)."""
+
+    def header_source_parse(self, sourcelines):
+        name, value = ''.join(sourcelines).split(':', 1)
+        return name, value.rstrip('\r\n')
+
+    def header_store_parse(self, name, value):
+        # add_header() stores Header objects, which are only encoded when written out
+        return name, value if isinstance(value, Header) else ' ' + value
+
+    def header_fetch_parse(self, name, value):
+        return super().header_fetch_parse(name, value if isinstance(value, Header) else value.lstrip(' \t'))
+
+    def fold(self, name, value):
+        if isinstance(value, Header):
+            value = ' ' + value.encode()
+        return name + ':' + value.replace('\r\n', '\n').replace('\n', self.linesep) + self.linesep
+
+    def fold_binary(self, name, value):
+        return self.fold(name, value).encode('ascii', 'surrogateescape')
+
+
 class Message(object):
     '''Message class for getmail.  Does sanity-checking on attribute accesses
     and provides some convenient interfaces to an underlying email.Message()
@@ -90,7 +114,7 @@ class Message(object):
         self.received_from = None
         self.received_with = None
         self.__raw = None
-        parser = Parser.BytesParser()
+        parser = Parser.BytesParser(policy=_VerbatimHeaders())
         def parsestr(raw_mail):
             BOM = b'\xef\xbb\xbf'
             # bad_pattern_lf = b'\n\n' + BOM
