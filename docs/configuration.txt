@@ -373,6 +373,16 @@ Creating a getmail rc file
 
    All POP3 retriever types also take the following optional parameters:
 
+     * use_scram (boolean) — whether to log in to the POP3 server with SCRAM
+       (SCRAM-SHA-1, SCRAM-SHA-256 or SCRAM-SHA-512; the strongest one the
+       server offers is used). If not set, normal password-based
+       authentication is used. With SCRAM the password itself is not sent to
+       the server, and the server has to prove that it knows the password. If
+       the server offers no supported SCRAM mechanism, getmail reports an
+       error; it does not fall back to another login method. Channel binding
+       (the -PLUS mechanisms) is not supported. SCRAM does not encrypt your
+       mail, so you should still use an SSL retriever. This parameter cannot
+       be combined with use_xoauth2 or use_apop. The default is False.
      * use_xoauth2 (boolean) — whether to use XOAUTH2 for login with the POP3
        server. If not set, normal password-based authentication is used. This
        currently supports Gmail and Microsoft Office 365; if anyone extends
@@ -455,6 +465,16 @@ Creating a getmail rc file
        requires that a recent version of pykerberos with GSS support is
        installed; check your OS distribution or see
        http://honk.sigxcpu.org/projects/pykerberos/" for details.
+     * use_scram (boolean) — whether to log in to the IMAP server with SCRAM
+       (SCRAM-SHA-1, SCRAM-SHA-256 or SCRAM-SHA-512; the strongest one the
+       server offers is used). If not set, normal password-based
+       authentication is used. With SCRAM the password itself is not sent to
+       the server, and the server has to prove that it knows the password. If
+       the server offers no supported SCRAM mechanism, getmail reports an
+       error; it does not fall back to another login method. Channel binding
+       (the -PLUS mechanisms) is not supported. SCRAM does not encrypt your
+       mail, so you should still use an SSL retriever. This parameter cannot
+       be combined with use_xoauth2 or use_kerberos. The default is False.
      * use_xoauth2 (boolean) — whether to use XOAUTH2 for login with the IMAP
        server. If not set, normal password-based authentication is used. This
        currently supports Gmail and Microsoft Office 365; if anyone extends

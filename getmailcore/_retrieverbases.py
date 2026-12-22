@@ -40,6 +40,7 @@ import imaplib
 import re
 import select
 import base64
+import binascii
 
 try:
     # do we have a recent pykerberos?
@@ -325,6 +326,7 @@ from getmailcore.constants import *
 from getmailcore.message import *
 from getmailcore.utilities import *
 from getmailcore.baseclasses import *
+from getmailcore.scram import ScramClient, ScramError, choose_mechanism
 import getmailcore.imap_utf7        # registers imap4-utf-7 codec
 
 NOT_ENVELOPE_RECIPIENT_HEADERS = (
@@ -1078,6 +1080,15 @@ class RetrieverSkeleton(ConfigurableBase):
 
 
 #######################################
+def check_scram_conf(conf):
+    '''Refuse use_scram together with another login method.'''
+    if conf['use_scram']:
+        for other in ('use_apop', 'use_kerberos', 'use_xoauth2'):
+            if conf.get(other):
+                raise getmailConfigurationError(
+                    'use_scram and %s are mutually exclusive' % other)
+
+
 class POP3RetrieverBase(RetrieverSkeleton):
     '''Base class for single-user POP3 mailboxes.
     '''
@@ -1216,6 +1227,29 @@ class POP3RetrieverBase(RetrieverSkeleton):
         parser = Parser.BytesHeaderParser()
         return parser.parsebytes(os.linesep.encode().join(headerlist))
 
+    def checkconf(self):
+        RetrieverSkeleton.checkconf(self)
+        check_scram_conf(self.conf)
+
+    def _login_scram(self):
+        try:
+            mech = choose_mechanism(self.conn.capa().get('SASL', ()))
+            client = ScramClient(mech, self.conf['username'], self.conf['password'])
+            try:
+                resp = self.conn._shortcmd('AUTH ' + mech)
+                while not resp.startswith(b'+OK'):
+                    answer = client(base64.b64decode(resp[2:]))
+                    resp = self.conn._shortcmd(
+                        '*' if answer is None
+                        else base64.b64encode(answer).decode('ascii'))
+            except poplib.error_proto:
+                if client.error:
+                    raise client.error
+                raise
+            client.check()
+        except (ScramError, binascii.Error) as o:
+            raise getmailCredentialError('SCRAM login failed (%s)' % o)
+
     def initialize(self, options):
         self.log.trace()
         # POP doesn't support different mailboxes
@@ -1237,6 +1271,8 @@ class POP3RetrieverBase(RetrieverSkeleton):
             if self.conf['use_apop']:
                 self.conn.apop(self.conf['username'],
                                self.conf['password'])
+            elif self.conf['use_scram']:
+                self._login_scram()
             elif self.conf['use_xoauth2']:
                 # octal 1 / ctrl-A used as separator
                 auth_string = 'user=%s\1auth=Bearer %s\1\1' % (self.conf['username'],
@@ -1390,6 +1426,22 @@ class IMAPRetrieverBase(RetrieverSkeleton):
                 'cannot use kerberos authentication; Python kerberos support '
                 'not installed or does not support GSS'
             )
+        check_scram_conf(self.conf)
+
+    def _login_scram(self):
+        try:
+            mech = choose_mechanism(
+                c[5:] for c in self.conn.capabilities if c.startswith('AUTH='))
+            client = ScramClient(mech, self.conf['username'], self.conf['password'])
+            try:
+                self.conn.authenticate(mech, client)
+            except imaplib.IMAP4.error:
+                if client.error:
+                    raise client.error
+                raise
+            client.check()
+        except (ScramError, binascii.Error) as o:
+            raise getmailCredentialError('SCRAM login failed (%s)' % o)
 
     def gssauth(self, response):
         if not HAVE_KERBEROS_GSS:
@@ -1973,6 +2025,8 @@ class IMAPRetrieverBase(RetrieverSkeleton):
                         'login_cram_md5', self.conf['username'],
                         self.conf['password']
                     )
+                elif self.conf['use_scram']:
+                    self._login_scram()
                 elif self.conf['use_xoauth2']:
                     # octal 1 / ctrl-A used as separator
                     auth = 'user=%s\1auth=Bearer %s\1\1' % (self.conf['username'],
