@@ -22,6 +22,8 @@ import smtplib
 import types
 import copy
 import email.utils as Utils
+from email.generator import BytesGenerator
+from io import BytesIO
 
 import pwd
 
@@ -48,6 +50,17 @@ def exit_with(stderr,errmsg):
     stderr.flush()
     os.fsync(stderr.fileno())
     os._exit(127)
+
+class _MultipartAsTextGenerator(BytesGenerator):
+    """Write the body of a multipart message without parts like a text body.
+
+    If the parser finds no boundary, it keeps the body as a string.
+    BytesGenerator can not write it, if there are non-ASCII bytes in it."""
+    def _handle_multipart(self, msg):
+        if isinstance(msg.get_payload(), str):
+            self._handle_text(msg)
+        else:
+            super()._handle_multipart(msg)
 
 def send_message_unmangled(server, msg, from_addr, to_addrs):
     """Like smtplib.SMTP.send_message(), but body lines starting with "From "
@@ -85,8 +98,13 @@ def send_message_unmangled(server, msg, from_addr, to_addrs):
             )
         policy = policy.clone(utf8=True)
         mail_options = ('SMTPUTF8', 'BODY=8BITMIME')
-    return server.sendmail(from_addr, to_addrs,
-                           msg.as_bytes(policy=policy), mail_options)
+    try:
+        data = msg.as_bytes(policy=policy)
+    except UnicodeEncodeError:
+        f = BytesIO()
+        _MultipartAsTextGenerator(f, policy=policy).flatten(msg)
+        data = f.getvalue()
+    return server.sendmail(from_addr, to_addrs, data, mail_options)
 
 #######################################
 class DeliverySkeleton(ConfigurableBase):
