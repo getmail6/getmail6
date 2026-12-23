@@ -623,10 +623,11 @@ class SimpleLocalRetriever(RetrieverSkeleton):
                     sizes[key] = info.st_size
         except OSError as error:
             raise getmailOperationError(str(error)) from error
-        # Rescanning the single local mailbox keeps its in-memory history.
-        if self.mailbox_selected is False:
-            self.read_oldmailfile(mailbox)
-            self.mailbox_selected = mailbox
+        # Refresh the on-disk history only after a successful scan. Pending
+        # deliveries are tracked separately and must survive until quit().
+        self.oldmail = {}
+        self.read_oldmailfile(mailbox)
+        self.mailbox_selected = mailbox
         self.headercache.clear()
         self.paths = paths
         self.msgsizes = sizes
