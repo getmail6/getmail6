@@ -89,6 +89,9 @@ class ScramClient:
                 raise ScramError('malformed server challenge') from o
             return self._steps.pop(0)(challenge).encode('utf-8')
         except ScramError as o:
+            # Don't raise here: the server is still waiting for a reply.  Returning
+            # None makes the caller cancel the exchange with '*'; check() raises
+            # the error afterwards.
             self.error = o
             self.verified = False
             return None
