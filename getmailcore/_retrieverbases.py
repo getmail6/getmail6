@@ -1568,7 +1568,7 @@ class IMAPRetrieverBase(RetrieverSkeleton):
                 with open(f) as C:
                     for line in C:
                         try:
-                            (mailbox, uidvalidity, uid) = line.split(" ")
+                            (mailbox, uidvalidity, uid) = line.rsplit(" ", 2)
                             if mailbox == self.mailbox:
                                 self._uidmaxset(uidvalidity,uid)
                         except:
@@ -1588,7 +1588,8 @@ class IMAPRetrieverBase(RetrieverSkeleton):
             try:
                 with open(f) as C:
                     for line in C:
-                        mailbox, _, _ = line.split(" ")
+                        # the mailbox name can contain spaces
+                        mailbox, _, _ = line.rsplit(" ", 2)
                         uidcache[mailbox] = line
             except FileNotFoundError:
                 pass
