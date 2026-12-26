@@ -564,6 +564,55 @@ def imap_login(mock_tcp, next_command):
             return tag
 
 
+def test_imap_uid_cache_mailbox_with_space():
+    """A space in a mailbox name must not break the second run with uid_cache."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        sys.argv = ["getmail", "--getmaildir", tmpdir]
+        destination = maildir_init(tmpdir)
+        for start, uid in (("1:1", 7), ("8:\\*", 8)):
+            mock_tcp = MockTCP()
+            mock_tcp.server.settimeout(10)
+            with open(f"{tmpdir}/getmailrc", "w") as f:
+                f.write(
+                    textwrap.dedent(
+                        f"""
+                        [retriever]
+                        type = SimpleIMAPRetriever
+                        server = 127.0.0.1
+                        port = {mock_tcp.server.getsockname()[1]}
+                        username = account_name
+                        password = my_mail_password
+                        mailboxes = ("Sent Items",)
+                        uid_cache = uid.txt
+
+                        [destination]
+                        type = Maildir
+                        {destination}
+                        """
+                    )
+                )
+            p = multiprocessing.Process(target=get_getmail, args=())
+            p.start()
+            tag = imap_login(mock_tcp, 'EXAMINE "Sent Items"')
+            mock_tcp.send(imap_reply_examine_inbox(tag, exists=1, uidvalidity=1))
+            tag = mock_tcp.expect(
+                rf"([^ ]*) (?:UID )?FETCH {start} \(UID RFC822.SIZE\)").group(1)
+            mock_tcp.send(imap_reply_fetch_s(tag, 1, (FetchSize(uid, 3),)))
+            tag = mock_tcp.expect(
+                rf"([^ ]*) UID FETCH {uid} \(BODY.PEEK\[]\)").group(1)
+            mock_tcp.send(imap_reply_fetch_body(tag, 1, uid))
+            tag = mock_tcp.expect("([^ ]*) CLOSE").group(1)
+            mock_tcp.send(imap_close(tag))
+            tag = mock_tcp.expect("([^ ]*) LOGOUT").group(1)
+            mock_tcp.send(imap_reply_logout(tag))
+            mock_tcp.close()
+            p.join()
+            assert p.exitcode == 0
+            with open(f"{tmpdir}/uid.txt") as f:
+                assert f.read() == f"Sent Items 1 {uid}\n"
+        assert len(os.listdir(f"{tmpdir}/Maildir/new")) == 2
+
+
 def imap_idle_login_select(mock_tcp):
     """Accept a connection, answer CAPABILITY and LOGIN (how many CAPABILITY
     commands are sent depends on the Python version) and return the tag
