@@ -191,7 +191,7 @@ class Message(object):
             rcvline = ''
         # From_ handled above, always tell the generator not to include it
         try:
-            bmsg = self.__msg.as_bytes(policy=self.__msg.policy.clone(linesep=os.linesep))
+            bmsg = self.__msg.as_bytes(policy=self.__msg.policy.clone(linesep=os.linesep, max_line_length=0))
             if mangle_from:
                 # do mboxrd-style "From " line quoting (add one '>')
                 RE_FROMLINE = re.compile(b'^(>*From )', re.MULTILINE)
