@@ -6,6 +6,7 @@ import pytest
 
 from getmailcore.destinations import MDA_lmtp, MDA_smtp
 from getmailcore.destinations import send_message_unmangled
+from getmailcore.message import Message
 
 RAW = (
     b'From: a@example.com\r\n'
@@ -59,6 +60,29 @@ def test_from_lines_are_not_mangled(monkeypatch, cls, attr):
     assert b'\r\nFrom here on, nothing is quoted.\r\n' in body
     assert b'\r\n>From already quoted stays as is.\r\n' in body
     assert b'>From here' not in body
+
+
+HEADERS = b'From: a@example.com\r\nTo: b@example.com\r\nMIME-Version: 1.0\r\n'
+
+
+@pytest.mark.parametrize('raw', [
+    HEADERS + b'Content-Type: multipart/mixed\r\n\r\ncaf\xc3\xa9\r\nFrom here\r\n',
+    HEADERS + b'Content-Type: multipart/mixed; boundary="x"\r\n\r\ncaf\xe9\r\n',
+    HEADERS + b'Content-Type: multipart/mixed; charset=utf-8\r\n\r\ncaf\xc3\xa9\r\n',
+    HEADERS + (b'Content-Type: multipart/mixed; boundary="x"\r\n\r\n--x\r\n'
+    b'Content-Type: multipart/alternative; boundary="y"\r\n\r\n'
+    b'caf\xc3\xa9\r\n--x--\r\n'),
+], ids=['no boundary', 'boundary not found', 'charset', 'nested'])
+@pytest.mark.parametrize('cls attr'.split(), [(MDA_lmtp, 'LMTP'), (MDA_smtp, 'SMTP')])
+def test_multipart_without_parts(monkeypatch, cls, attr, raw):
+    """#315: the body is a string, with non-ASCII bytes in it"""
+    FakeServer.sent = []
+    monkeypatch.setattr(smtplib, attr, FakeServer)
+    msg = Message(fromstring=raw)
+    msg.recipient = 'b@example.com'
+    cls(host='localhost', port=1)._deliver_message(msg, None, None)
+    # the email package adds an empty line to the nested part, also for ASCII
+    assert FakeServer.sent == [raw.replace(b'\r\n--x--', b'\r\n\r\n--x--')]
 
 
 class EnvelopeServer(FakeServer):
