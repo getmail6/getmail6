@@ -597,6 +597,22 @@ password_command = (&quot;/path/to/password-retriever&quot;, &quot;-p&quot;, &qu
 </p>
 <ul>
     <li>
+        use_scram
+        (<a href="#parameter-boolean">boolean</a>)
+        &mdash; whether to log in to the POP3 server with
+        <a href="https://www.rfc-editor.org/rfc/rfc5802">SCRAM</a>
+        (SCRAM-SHA-1, SCRAM-SHA-256 or SCRAM-SHA-512; the strongest one the
+        server offers is used).  If not set, normal password-based
+        authentication is used.  With SCRAM the password itself is not sent to
+        the server, and the server has to prove that it knows the password.
+        If the server offers no supported SCRAM mechanism, getmail reports an
+        error; it does not fall back to another login method.  Channel binding
+        (the -PLUS mechanisms) is not supported.  SCRAM does not encrypt your
+        mail, so you should still use an SSL retriever.  This parameter cannot
+        be combined with use_xoauth2 or use_apop.  The default is
+        <span class="file">False</span>.
+    </li>
+    <li>
         use_xoauth2
         (<a href="#parameter-boolean">boolean</a>)
         &mdash; whether to use XOAUTH2 for login with the POP3 server.
@@ -711,6 +727,22 @@ mailboxes = ALL
         support is installed; check your OS distribution or see
         <a href="http://honk.sigxcpu.org/projects/pykerberos/">http://honk.sigxcpu.org/projects/pykerberos/"</a>
         for details.
+    </li>
+    <li>
+        use_scram
+        (<a href="#parameter-boolean">boolean</a>)
+        &mdash; whether to log in to the IMAP server with
+        <a href="https://www.rfc-editor.org/rfc/rfc5802">SCRAM</a>
+        (SCRAM-SHA-1, SCRAM-SHA-256 or SCRAM-SHA-512; the strongest one the
+        server offers is used).  If not set, normal password-based
+        authentication is used.  With SCRAM the password itself is not sent to
+        the server, and the server has to prove that it knows the password.
+        If the server offers no supported SCRAM mechanism, getmail reports an
+        error; it does not fall back to another login method.  Channel binding
+        (the -PLUS mechanisms) is not supported.  SCRAM does not encrypt your
+        mail, so you should still use an SSL retriever.  This parameter cannot
+        be combined with use_xoauth2 or use_kerberos.  The default is
+        <span class="file">False</span>.
     </li>
     <li>
         use_xoauth2
