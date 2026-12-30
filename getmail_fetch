@@ -9,6 +9,7 @@ import sys
 import os
 import socket
 import poplib
+import traceback
 import types
 from optparse import OptionParser
 
@@ -97,7 +98,7 @@ def go(retriever, destination, options, startmsg):
     log.info('%d messages retrieved\n' % msgs_retrieved)
 
 #######################################
-def main():
+def main():  # noqa: PLR0915
     try:
         parser = OptionParser(
             version='%%prog %s' % __version__,
@@ -130,8 +131,7 @@ def main():
                           help='use POP3-over-SSL (default: no)')
         (options, args) = parser.parse_args(sys.argv[1:])
         if len(args) != 4:
-            raise getmailOperationError('incorrect arguments; try --help'
-                                        % args)
+            raise getmailOperationError('incorrect arguments; try --help')
 
         def get(self, key, value=None):
             return getattr(self, key, value)
@@ -224,11 +224,8 @@ def main():
         log.critical('  Python version %s\n\n' % sys.version)
         log.critical('Unhandled exception follows:\n')
         exc_type, value, tb = sys.exc_info()
-        import traceback
         tblist = (traceback.format_tb(tb, None)
                   + traceback.format_exception_only(exc_type, value))
-        if type(tblist) != list:
-            tblist = [tblist]
         for line in tblist:
             log.critical('  %s\n' % line.rstrip())
         sys.exit(9)
