@@ -2,6 +2,14 @@
 ignore-words-list = "fpr,hepler,loos,te,thrid"
 
 [tool.ruff]
+# scripts without .py extension are not found automatically
+extend-include = [
+  "getmail",
+  "getmail-gmail-xoauth-tokens",
+  "getmail_fetch",
+  "getmail_maildir",
+  "getmail_mbox",
+]
 lint.select = [
   "AIR",       # Airflow
   "ASYNC",     # flake8-async
