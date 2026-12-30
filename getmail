@@ -17,6 +17,7 @@ import pprint
 from optparse import OptionParser, OptionGroup
 import socket
 import signal
+import traceback
 import errno
 import getpass
 
@@ -127,7 +128,7 @@ def convert_to_sigint(unused1, unused2):
 signal.signal(signal.SIGTERM, convert_to_sigint)
 
 #######################################
-def go(configs, idle_mailbox, only_account=[]):
+def go(configs, idle_mailbox, only_account=None):  # noqa: C901, PLR0912, PLR0915
     """Main code.
 
     Returns True if all goes well, False if any error condition occurs.
@@ -384,8 +385,6 @@ def go(configs, idle_mailbox, only_account=[]):
         except socket.timeout as o:
             errorexit = True
             retriever.abort()
-            if type(o) == tuple and len(o) > 1:
-                o = o[1]
             log.error('%s: timeout (%s)\n' % (configfile, o))
             if options['logfile']:
                 options['logfile'].write('timeout error (%s)' % o)
@@ -400,8 +399,6 @@ def go(configs, idle_mailbox, only_account=[]):
         except socket.gaierror as o:
             errorexit = True
             retriever.abort()
-            if type(o) == tuple and len(o) > 1:
-                o = o[1]
             log.error('%s: error resolving name (%s)\n' % (configfile, o))
             if options['logfile']:
                 options['logfile'].write('gaierror error (%s)' % o)
@@ -409,8 +406,6 @@ def go(configs, idle_mailbox, only_account=[]):
         except socket.error as o:
             errorexit = True
             retriever.abort()
-            if type(o) == tuple and len(o) > 1:
-                o = o[1]
             log.error('%s: socket error (%s)\n' % (configfile, o))
             if options['logfile']:
                 options['logfile'].write('socket error (%s)' % o)
@@ -573,7 +568,7 @@ def imap_search_flags(imap_search_n_set):
     return flags,search
 
 #######################################
-def main():
+def main():  # noqa: C901, PLR0912, PLR0915
     try:
         parser = OptionParser(version='%%prog %s' % __version__)
         parser.add_option(
@@ -677,7 +672,8 @@ The comma (`,`) gets converted to the IMAP flag char `\`.  A lone `,` is "\Seen"
         overrides.add_option(
             '--only-oldmail-file',
             dest='override_only_oldmail_file', action='store_true',
-            help='generates an oldmail file of mails now on server without retrieving them (neither in the future, due to the generated oldmail file)'
+            help='generates an oldmail file of mails now on server without retrieving them '
+                 '(neither in the future, due to the generated oldmail file)'
         )
         overrides.add_option(
             '-m', '--mark-read',
@@ -719,7 +715,10 @@ The comma (`,`) gets converted to the IMAP flag char `\`.  A lone `,` is "\Seen"
             elif os.path.exists(getmaildir_home):
                 getmaildir = getmaildir_home
             else:
-                raise getmailOperationError('Could not find the getmail configuration directory.  mkdir ~/.config/getmail/ or specify an alternate directory with the --getmaildir option.')
+                raise getmailOperationError(
+                    'Could not find the getmail configuration directory.  mkdir ~/.config/getmail/ '
+                    'or specify an alternate directory with the --getmaildir option.'
+                )
         else:
             getmaildir_type = 'Specified'
             getmaildir = expand_user_vars(options.getmaildir)
@@ -798,7 +797,7 @@ The comma (`,`) gets converted to the IMAP flag char `\`.  A lone `,` is "\Seen"
             # But for the extant, unfixed versions, an ugly hack....
             parserdefaults = defaultopt.copy()
             for (key, value) in parserdefaults.items():
-                if type(value) == bool:
+                if isinstance(value, bool):
                     parserdefaults[key] = str(value)
 
             try:
@@ -991,7 +990,7 @@ The comma (`,`) gets converted to the IMAP flag char `\`.  A lone `,` is "\Seen"
                         log.info('Stored password in Gnome keyring.  Exiting.\n')
                         if keyring:
                             log.info('... but Gnome keyring will not be used as you have Python keyring installed.\n')
-                    raise SystemExit()
+                    raise SystemExit
 
                 # Destination
                 log.debug('  getting destination\n')
@@ -1070,8 +1069,7 @@ The comma (`,`) gets converted to the IMAP flag char `\`.  A lone `,` is "\Seen"
                     'configuration file %s incorrect (%s)' % (path, o)
                 )
 
-            if defaultopt['verbose'] > 2:
-                defaultopt['verbose'] = 2
+            defaultopt['verbose'] = min(defaultopt['verbose'], 2)
 
             if not options.trace and defaultopt['verbose'] == 0:
                 log.clearhandlers()
@@ -1131,11 +1129,8 @@ The comma (`,`) gets converted to the IMAP flag char `\`.  A lone `,` is "\Seen"
         log.critical('  Python version %s\n\n' % sys.version)
         log.critical('Unhandled exception follows:\n')
         (exc_type, value, tb) = sys.exc_info()
-        import traceback
         tblist = (traceback.format_tb(tb, None)
                   + traceback.format_exception_only(exc_type, value))
-        if type(tblist) != list:
-            tblist = [tblist]
         for line in tblist:
             log.critical('  %s\n' % line.rstrip())
         log.critical('\nPlease also include configuration information '
