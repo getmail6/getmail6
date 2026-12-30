@@ -6,6 +6,7 @@ pytest -s -k test_multidrop_pop3
 pytest -s -k test_imap
 pytest -s -k test_full_imap
 pytest -s -k test_idle_expunge_abort_imap
+pytest -s -k test_idle_session_ended_by_server_imap
 """
 
 import multiprocessing
@@ -679,6 +680,71 @@ def test_idle_expunge_abort_imap():
             mock_tcp.close()
             imap_idle_login_select(mock_tcp)
             mock_tcp.close()
+        finally:
+            p.terminate()
+            p.join()
+
+
+@pytest.mark.parametrize(
+    ("reply", "reconnects"),
+    [
+        ("* BYE timeout\r\n", True),
+        ("* 0 EXISTS\r\n{tag} OK [READ-ONLY] Select completed\r\n", False),
+    ],
+)
+def test_idle_session_ended_by_server_imap(reply, reconnects):
+    # Some servers end every session after a fixed time: they answer the
+    # next command with BYE.  getmail must reconnect if this happens after
+    # IDLE, but still fail if it happens in a new session.  It must not
+    # reconnect if the mailbox has become read-only.
+    mock_tcp = MockTCP()
+    mock_tcp.server.settimeout(10)  # do not hang if getmail does not reconnect
+    with tempfile.TemporaryDirectory() as tmpdir:
+        sys.argv = ["getmail", "--getmaildir", tmpdir, "--idle", "INBOX"]
+        with open(f"{tmpdir}/getmailrc", "w") as f:
+            f.write(
+                textwrap.dedent(
+                    f"""
+                    [options]
+                    delete = true
+
+                    [retriever]
+                    type = SimpleIMAPRetriever
+                    server = 127.0.0.1
+                    port = {mock_tcp.server.getsockname()[1]}
+                    username = account_name
+                    password = my_mail_password
+
+                    [destination]
+                    type = MDA_external
+                    path = /usr/bin/true
+                    """
+                )
+            )
+        p = multiprocessing.Process(target=get_getmail, args=())
+        p.start()
+        try:
+            tag = imap_idle_login_select(mock_tcp)
+            mock_tcp.send(f"* 0 EXISTS\r\n{tag} OK [READ-WRITE] Select completed\r\n")
+            tag = mock_tcp.expect(r"([^ ]*) CLOSE").group(1)
+            mock_tcp.send(imap_close(tag))
+            tag = mock_tcp.expect(r"([^ ]*) SELECT INBOX").group(1)
+            mock_tcp.send(f"* 0 EXISTS\r\n{tag} OK [READ-WRITE] Select completed\r\n")
+            tag = mock_tcp.expect(r"([^ ]*) IDLE").group(1)
+            mock_tcp.send("+ idling\r\n")
+            mock_tcp.send("* 0 EXISTS\r\n")
+            mock_tcp.expect("DONE")
+            mock_tcp.send(f"{tag} OK IDLE completed\r\n")
+            tag = mock_tcp.expect(r"([^ ]*) SELECT INBOX").group(1)
+            mock_tcp.send(reply.format(tag=tag))
+            mock_tcp.close()
+            if reconnects:
+                # end the new session at once
+                imap_idle_login_select(mock_tcp)
+                mock_tcp.send(reply)
+                mock_tcp.close()
+            p.join(10)
+            assert p.exitcode == 127
         finally:
             p.terminate()
             p.join()

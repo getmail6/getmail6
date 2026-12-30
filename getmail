@@ -174,6 +174,8 @@ def go(configs, idle_mailbox, only_account=[]):
         msgs_retrieved = 0
         bytes_retrieved = 0
         msgs_skipped = 0
+        # idling is set to True below once a new session is ready
+        reused_session = idling
         if options['message_log_syslog']:
             syslog.openlog('getmail', 0, syslog.LOG_MAIL)
         try:
@@ -427,6 +429,19 @@ def go(configs, idle_mailbox, only_account=[]):
                 options['logfile'].write('login refused error (%s)' % o)
 
         except getmailOperationError as o:
+            if reused_session and isinstance(o, getmailSessionAbortError):
+                # Some servers end every session after a fixed time, even if
+                # it is in use.  Reconnect, as after a failed go_idle().  If
+                # this happens in a new session, it is a real error.
+                log.info('%s: session aborted (%s), reconnecting\n'
+                         % (configfile, o))
+                retriever.abort()
+                summary.append(
+                    (retriever, msgs_retrieved, bytes_retrieved, msgs_skipped)
+                )
+                idling = False
+                configs.append(configs[0])
+                continue
             errorexit = True
             retriever.abort()
             log.error('%s: operation error (%s)\n' % (configfile, o))
