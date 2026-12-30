@@ -17,6 +17,7 @@ __all__ = [
     'getmailMailboxSelectError',
     'getmailOperationError',
     'getmailRetrievalError',
+    'getmailSessionAbortError',
 ]
 
 # Base class for all getmail exceptions
@@ -76,5 +77,11 @@ class getmailLoginRefusedError(getmailOperationError):
 class getmailMailboxSelectError(getmailOperationError):
     '''Error raised when the server responds NO to an (IMAP) select mailbox
     command -- no such mailbox, no permissions, etc.
+    '''
+    pass
+
+class getmailSessionAbortError(getmailOperationError):
+    '''Error raised when the server ends the session (IMAP BYE) or the
+    connection is lost while selecting a mailbox.  A new session may work.
     '''
     pass

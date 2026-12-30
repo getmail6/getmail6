@@ -1714,6 +1714,11 @@ class IMAPRetrieverBase(RetrieverSkeleton):
             # use *last* EXISTS returned
             msgcount = int(msgcount[-1])
             uidvalidity = self.conn.response('UIDVALIDITY')[1][0]
+        except imaplib.IMAP4.readonly as o:
+            # a subclass of abort, but a new session does not help
+            raise getmailOperationError('IMAP error (%s)' % o)
+        except imaplib.IMAP4.abort as o:
+            raise getmailSessionAbortError('IMAP error (%s)' % o)
         except imaplib.IMAP4.error as o:
             raise getmailOperationError('IMAP error (%s)' % o)
         except (IndexError, ValueError) as o:
