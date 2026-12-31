@@ -43,6 +43,11 @@ codespell:
 .PHONY: lint
 lint:
 	ruff check .
+	ruff check getmail
+	ruff check getmail-gmail-xoauth-tokens
+	ruff check getmail_fetch
+	ruff check getmail_maildir
+	ruff check getmail_mbox
 
 .PHONY: tox
 tox:
