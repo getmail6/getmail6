@@ -902,7 +902,6 @@ The comma (`,`) gets converted to the IMAP flag char `\`.  A lone `,` is "\Seen"
                         search += ['UNSEEN']
                 if flags:
                     imap_override['imap_on_delete'] = '('+' '.join(flags)+')'
-                    defaultopt['delete'] = True
                 if search:
                     imap_override['imap_search'] = '('+' '.join(search)+')'
 
@@ -953,6 +952,10 @@ The comma (`,`) gets converted to the IMAP flag char `\`.  A lone `,` is "\Seen"
                     for (name, value) in imap_override.items():
                         if name in retriever:
                             retriever.conf[name] = value
+                    if 'imap_on_delete' in imap_override and 'imap_on_delete' in retriever:
+                        # "Deleting" only sets the given flags.  Other retrievers,
+                        # e.g. POP3, have no flags and would really delete.
+                        defaultopt['delete'] = True
 
                     retriever.checkconf()
                 except getmailOperationError as o:
