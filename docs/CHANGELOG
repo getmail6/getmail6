@@ -1,3 +1,15 @@
+Version 6.22.00
+31.December 2026
+    - Do not delete mails from POP3 servers with --mark-read / regression from #263 (ChrisTG742/fix/mark-read-pop3)
+    - Reconnect when the server ends an --idle session (vgropp/fix-idle-session-end)
+    - disable header folding when serializing (disable header folding when serializing)
+    - SimpleLocalRetriever: several fixes (trailwww-cell)
+    - Add SCRAM authentication for IMAP and POP3 (#109) (ChrisTG742/scram-auth)
+    - Write message headers out exactly as they arrived, so DKIM signatures survive (EspoTek/verbatim-headers)
+    - Deliver multipart messages without parts via SMTP/LMTP (123yoshi/multipart-without-parts)
+    - Fix uid_cache file with a space in the mailbox name (Bungic/fix/uid-cache-mailbox-space)
+    - Do not mangle "From " lines when delivering via SMTP/LMTP (philogical/fix/lmtp-from-mangling)
+
 Version 6.21.04
 11.December.2026
     - fix PLR0915 Too many statements (ruff)
