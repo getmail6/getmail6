@@ -379,6 +379,8 @@ def go(configs, idle_mailbox, only_account=None):  # noqa: C901, PLR0912, PLR091
 
         except KeyboardInterrupt as o:
             log.warning('%s: user aborted\n' % configfile)
+            # do not go back to IDLE, but save the state and exit
+            idle_mailbox = None
             if options['logfile']:
                 options['logfile'].write('user aborted')
 
