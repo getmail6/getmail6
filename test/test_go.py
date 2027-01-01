@@ -335,6 +335,16 @@ def test_ctrl_c_ends_only_the_current_account(getmail):
     assert destination.delivered == ['a', 'c']
 
 
+def test_ctrl_c_during_retrieval_ends_idle_mode(getmail):
+    # also SIGTERM, which getmail converts to KeyboardInterrupt
+    retriever = FakeRetriever({'a': 1, 'b': 1}, errors={'b': KeyboardInterrupt()})
+    retriever.supports_idle = True
+    retriever.close_mailbox = lambda: pytest.fail('goes back to IDLE')
+    assert getmail.go([make_account(getmail, retriever, FakeDestination())], 'INBOX')
+    assert retriever.remembered == ['a']
+    assert retriever.calls[-1] == 'quit'
+
+
 def test_unexpected_error_is_not_hidden(run):
     retriever = FakeRetriever({'a': 1})
     destination = FakeDestination(errors={'a': RuntimeError('bug')})
