@@ -568,127 +568,566 @@ def imap_search_flags(imap_search_n_set):
     return flags,search
 
 #######################################
-def main():  # noqa: C901, PLR0912, PLR0915
-    try:
-        parser = OptionParser(version='%%prog %s' % __version__)
+def option_parser():
+    '''Return the parser for the command line.
+    '''
+    parser = OptionParser(version='%%prog %s' % __version__)
+    parser.add_option(
+        '-g', '--getmaildir',
+        dest='getmaildir', action='store',
+        help='look in DIR for config/data files', metavar='DIR'
+    )
+    parser.add_option(
+        '-r', '--rcfile',
+        dest='rcfile', action='append', default=[],
+        help='load configuration from FILE (may be given multiple times)',
+        metavar='FILE'
+    )
+    parser.add_option(
+        '--dump',
+        dest='dump_config', action='store_true', default=False,
+        help='dump configuration and exit (debugging)'
+    )
+    parser.add_option(
+        '--trace',
+        dest='trace', action='store_true', default=False,
+        help='print extended trace information (extremely verbose)'
+    )
+    parser.add_option(
+        '-i', '--idle',
+        dest='idle_mailbox', action='store', default='getmail6_with_no_idle_cli_option',
+        help='maintain connection and listen for new messages in FOLDER. '
+             'Only applies if a single rc file is given with a connection '
+             'to an IMAP server that supports the IDLE command',
+        metavar='FOLDER'
+    )
+    if gnomekeyring:
         parser.add_option(
-            '-g', '--getmaildir',
-            dest='getmaildir', action='store',
-            help='look in DIR for config/data files', metavar='DIR'
+            '--store-password-in-gnome-keyring',
+            dest='store_gnome_keyring', action='store_true', default=False,
+            help='store the POP/IMAP password in the Gnome keyring'
         )
+    if keyring:
         parser.add_option(
-            '-r', '--rcfile',
-            dest='rcfile', action='append', default=[],
-            help='load configuration from FILE (may be given multiple times)',
-            metavar='FILE'
+            '--store-password-in-keyring',
+            dest='store_keyring', action='store_true', default=False,
+            help='store the POP/IMAP password using the Python keyring package'
         )
-        parser.add_option(
-            '--dump',
-            dest='dump_config', action='store_true', default=False,
-            help='dump configuration and exit (debugging)'
-        )
-        parser.add_option(
-            '--trace',
-            dest='trace', action='store_true', default=False,
-            help='print extended trace information (extremely verbose)'
-        )
-        parser.add_option(
-            '-i', '--idle',
-            dest='idle_mailbox', action='store', default='getmail6_with_no_idle_cli_option',
-            help='maintain connection and listen for new messages in FOLDER. '
-                 'Only applies if a single rc file is given with a connection '
-                 'to an IMAP server that supports the IDLE command',
-            metavar='FOLDER'
-        )
-        if gnomekeyring:
-            parser.add_option(
-                '--store-password-in-gnome-keyring',
-                dest='store_gnome_keyring', action='store_true', default=False,
-                help='store the POP/IMAP password in the Gnome keyring'
-            )
-        if keyring:
-            parser.add_option(
-                '--store-password-in-keyring',
-                dest='store_keyring', action='store_true', default=False,
-                help='store the POP/IMAP password using the Python keyring package'
-            )
-        parser.add_option(
-            '-s', '--searchset',
-            dest='imap_search_n_set',
-            action='append',
-            help=r'''search and set.
+    parser.add_option(
+        '-s', '--searchset',
+        dest='imap_search_n_set',
+        action='append',
+        help=r'''search and set.
 This option can be repeated.
 Followed by a rfc3501 searchstring, this overrides `imap_search`.
 Followed by a string starting with a comma (`,`), this overrides `imap_on_delete`.
 The comma (`,`) gets converted to the IMAP flag char `\`.  A lone `,` is "\Seen".
 '''
-        )
-        overrides = OptionGroup(
-            parser, 'Overrides',
-            'The following options override those specified in any '
-                'getmailrc file.'
-        )
-        overrides.add_option(
-            '-v', '--verbose',
-            dest='override_verbose', action='count',
-            help='operate more verbosely (may be given multiple times)'
-        )
-        overrides.add_option(
-            '--fingerprint',
-            dest='override_fingerprint', action='store_true',
-            help='show SSL/TLS fingerprint and connection information'
-        )
-        overrides.add_option(
-            '-q', '--quiet',
-            dest='override_verbose', action='store_const',
-            const=0,
-            help='operate quietly (only report errors)'
-        )
-        overrides.add_option(
-            '-d', '--delete',
-            dest='override_delete', action='store_true',
-            help='after retrieving flag as Deleted or as given by `-s,` or `-m`'
-        )
-        overrides.add_option(
-            '-l', '--dont-delete',
-            dest='override_delete', action='store_false',
-            help='after retrieving do not flag messages Deleted (no effect if `-s,` or `-m` is there)'
-        )
-        overrides.add_option(
-            '-a', '--all',
-            dest='override_read_all', action='store_true',
-            help='retrieve all messages'
-        )
-        overrides.add_option(
-            '-n', '--new',
-            dest='override_read_all', action='store_false',
-            help='retrieve only unread messages'
-        )
-        overrides.add_option(
-            '--to-oldmail-on-each-mail',
-            dest='override_to_oldmail_on_each_mail', action='store_true',
-            help='store retrieved mails in oldmail file after every mail to avoid re-download in case of session crash'
-        )
-        overrides.add_option(
-            '--only-oldmail-file',
-            dest='override_only_oldmail_file', action='store_true',
-            help='generates an oldmail file of mails now on server without retrieving them '
-                 '(neither in the future, due to the generated oldmail file)'
-        )
-        overrides.add_option(
-            '-m', '--mark-read',
-            dest='override_mark_read', action='store_true',
-            help='mark read after retrieve (synonym to `-s,`)'
-        )
-        parser.add_option_group(overrides)
+    )
+    overrides = OptionGroup(
+        parser, 'Overrides',
+        'The following options override those specified in any '
+            'getmailrc file.'
+    )
+    overrides.add_option(
+        '-v', '--verbose',
+        dest='override_verbose', action='count',
+        help='operate more verbosely (may be given multiple times)'
+    )
+    overrides.add_option(
+        '--fingerprint',
+        dest='override_fingerprint', action='store_true',
+        help='show SSL/TLS fingerprint and connection information'
+    )
+    overrides.add_option(
+        '-q', '--quiet',
+        dest='override_verbose', action='store_const',
+        const=0,
+        help='operate quietly (only report errors)'
+    )
+    overrides.add_option(
+        '-d', '--delete',
+        dest='override_delete', action='store_true',
+        help='after retrieving flag as Deleted or as given by `-s,` or `-m`'
+    )
+    overrides.add_option(
+        '-l', '--dont-delete',
+        dest='override_delete', action='store_false',
+        help='after retrieving do not flag messages Deleted (no effect if `-s,` or `-m` is there)'
+    )
+    overrides.add_option(
+        '-a', '--all',
+        dest='override_read_all', action='store_true',
+        help='retrieve all messages'
+    )
+    overrides.add_option(
+        '-n', '--new',
+        dest='override_read_all', action='store_false',
+        help='retrieve only unread messages'
+    )
+    overrides.add_option(
+        '--to-oldmail-on-each-mail',
+        dest='override_to_oldmail_on_each_mail', action='store_true',
+        help='store retrieved mails in oldmail file after every mail to avoid re-download in case of session crash'
+    )
+    overrides.add_option(
+        '--only-oldmail-file',
+        dest='override_only_oldmail_file', action='store_true',
+        help='generates an oldmail file of mails now on server without retrieving them '
+             '(neither in the future, due to the generated oldmail file)'
+    )
+    overrides.add_option(
+        '-m', '--mark-read',
+        dest='override_mark_read', action='store_true',
+        help='mark read after retrieve (synonym to `-s,`)'
+    )
+    parser.add_option_group(overrides)
 
-        parser.add_option(
-            '-o', '--only-account',
-            dest='only_account', action='append',
-            help='check specified account only (may be given multiple times)'
-        )
+    parser.add_option(
+        '-o', '--only-account',
+        dest='only_account', action='append',
+        help='check specified account only (may be given multiple times)'
+    )
+    return parser
 
-        (options, args) = parser.parse_args(sys.argv[1:])
+#######################################
+def log_options(options):
+    s = ''
+    for attr in dir(options):
+        if attr.startswith('_'):
+            continue
+        if s:
+            s += ','
+        s += '%s="%s"' % (attr, pprint.pformat(getattr(options, attr)))
+    log.debug('parsed options:  %s\n' % s)
+
+#######################################
+def find_getmaildir(options):
+    '''Return the directory for config/data files.
+    '''
+    if options.getmaildir is None:
+        getmaildir_type = 'Default'
+        xdg_config = os.environ.get('XDG_CONFIG_HOME', os.path.join(os.environ["HOME"], ".config"))
+        getmaildir_xdg = os.path.join(xdg_config, 'getmail')
+        getmaildir_home = os.path.join(os.environ["HOME"], ".getmail")
+        if os.path.exists(getmaildir_xdg):
+            getmaildir = getmaildir_xdg
+        elif os.path.exists(getmaildir_home):
+            getmaildir = getmaildir_home
+        else:
+            raise getmailOperationError(
+                'Could not find the getmail configuration directory.  mkdir ~/.config/getmail/ '
+                'or specify an alternate directory with the --getmaildir option.'
+            )
+    else:
+        getmaildir_type = 'Specified'
+        getmaildir = expand_user_vars(options.getmaildir)
+    if not os.path.exists(getmaildir):
+        raise getmailOperationError(
+            '%s config/data dir "%s" does not exist - create '
+            'or specify alternate directory with --getmaildir option'
+            % (getmaildir_type, getmaildir)
+        )
+    if not os.path.isdir(getmaildir):
+        raise getmailOperationError(
+            '%s config/data dir "%s" is not a directory - fix '
+            'or specify alternate directory with --getmaildir option'
+            % (getmaildir_type, getmaildir)
+        )
+    if not os.access(getmaildir, os.W_OK):
+        raise getmailOperationError(
+            '%s config/data dir "%s" is not writable - fix permissions '
+            'or specify alternate directory with --getmaildir option'
+            % (getmaildir_type, getmaildir)
+        )
+    return getmaildir
+
+#######################################
+def find_rcfiles(options, getmaildir):
+    '''Return the names of the configuration files to use.
+    '''
+    if not options.rcfile:
+        if not os.path.exists(
+            os.path.join(getmaildir,options_defaults['rcfile'])):
+            options.rcfile = [x for x in os.listdir(getmaildir) # keep in sync with getmails
+                              if not x.endswith('~')
+                              and not x.endswith('#')
+                              and not x.startswith('oldmail-')
+                              and not x.startswith('.')
+                              and not x.endswith('.json')
+                              and not x.endswith('.swp')
+                              and not x.endswith('.bak')
+                              and os.path.isfile(os.path.join(getmaildir,x))
+                              ]
+        else:
+            options.rcfile.append(options_defaults['rcfile'])
+    return options.rcfile
+
+#######################################
+def read_rcfile(path, defaults):
+    '''Return a configparser with the content of the configuration file.
+    '''
+    # Python's ConfigParser .getboolean() couldn't handle booleans in
+    # the defaults. Submitted a patch; they fixed it a different way.
+    # But for the extant, unfixed versions, an ugly hack....
+    parserdefaults = defaults.copy()
+    for (key, value) in parserdefaults.items():
+        if isinstance(value, bool):
+            parserdefaults[key] = str(value)
+
+    configparser = ConfigParser.RawConfigParser(parserdefaults)
+    with open(path, 'r') as f:
+        try:
+            configparser.read_file(f)
+        except AttributeError:
+            configparser.readfp(f)
+    return configparser
+
+#######################################
+def read_options(configparser, path, defaultopt):
+    '''Update defaultopt with the [options] of the configuration file.
+    '''
+    for option in options_bool:
+        log.debug('  looking for option %s ... ' % option)
+        if configparser.has_option('options', option):
+            log.debug('got "%s"'
+                      % configparser.get('options', option))
+            try:
+                defaultopt[option] = configparser.getboolean(
+                    'options', option
+                )
+                log.debug('-> %s' % defaultopt[option])
+            except ValueError:
+                raise getmailConfigurationError(
+                    'configuration file %s incorrect (option %s '
+                    'must be boolean, not %s)'
+                    % (path, option,
+                       configparser.get('options', option))
+                )
+        else:
+            log.debug('not found')
+        log.debug('\n')
+
+    for option in options_int:
+        log.debug('  looking for option %s ... ' % option)
+        if configparser.has_option('options', option):
+            log.debug(
+                'got "%s"' % configparser.get('options', option)
+            )
+            try:
+                defaultopt[option] = configparser.getint('options',
+                                                     option)
+                log.debug('-> %s' % defaultopt[option])
+            except ValueError:
+                raise getmailConfigurationError(
+                    'configuration file %s incorrect (option %s '
+                    'must be integer, not %s)'
+                    % (path, option,
+                       configparser.get('options', option))
+                )
+        else:
+            log.debug('not found')
+        log.debug('\n')
+
+    # Message log file
+    for option in options_str:
+        log.debug('  looking for option %s ... ' % option)
+        if configparser.has_option('options', option):
+            log.debug('got "%s"'
+                      % configparser.get('options', option))
+            defaultopt[option] = configparser.get('options', option)
+            log.debug('-> %s' % defaultopt[option])
+        else:
+            log.debug('not found')
+        log.debug('\n')
+    if defaultopt['message_log']:
+        try:
+            defaultopt['logfile'] = logfile(defaultopt['message_log'])
+        except IOError as o:
+            raise getmailConfigurationError(
+                'error opening message_log file %s (%s)'
+                % (defaultopt['message_log'], o)
+            )
+
+#######################################
+def override_options(options, defaultopt):
+    '''Update defaultopt with the options given on the command line.
+    '''
+    for o in (
+        'override_read_all',
+        'override_delete',
+        'override_verbose',
+        'override_fingerprint',
+        'override_to_oldmail_on_each_mail',
+        'override_only_oldmail_file',
+        'override_mark_read',
+    ):
+        val = getattr(options, o)
+        if val is not None:
+            option_org = o.split('_',1)[1]
+            log.debug('overriding option %s from commandline %s\n'
+                    % (option_org, val))
+            defaultopt[option_org] = val
+
+#######################################
+def get_imap_override(options, defaultopt):
+    '''Return the retriever parameters that result from -s and mark_read.
+    '''
+    imap_override = {}
+    flags,search = imap_search_flags(options.imap_search_n_set)
+    if defaultopt['mark_read']:
+        if '\\SEEN' not in {x.upper() for x in flags}:
+            flags += ['\\SEEN']
+        if 'UNSEEN' not in {x.upper() for x in search}:
+            search += ['UNSEEN']
+    if flags:
+        imap_override['imap_on_delete'] = '('+' '.join(flags)+')'
+    if search:
+        imap_override['imap_search'] = '('+' '.join(search)+')'
+    return imap_override
+
+#######################################
+def get_class(configparser, path, section, module, indent='    '):
+    '''Return the class that "type" in the given section refers to.
+    '''
+    class_name = configparser.get(section, 'type')
+    log.debug('%stype="%s"\n' % (indent, class_name))
+    class_ = getattr(module, class_name)
+    if not callable(class_):
+        raise getmailConfigurationError(
+            'configuration file %s specifies incorrect %s type (%s)'
+            % (path, 'filter' if section.startswith('filter') else section, class_name)
+        )
+    return class_
+
+#######################################
+def get_parameters(configparser, section):
+    '''Return the parameters in the given section as keyword arguments.
+    '''
+    parameters = {'configparser' : configparser}
+    for (name, value) in configparser.items(section):
+        if name in ('type', 'configparser'):
+            continue
+        if name == 'password':
+            log.debug('    parameter %s=*\n' % name)
+        else:
+            log.debug('    parameter %s="%s"\n' % (name, value))
+        parameters[name] = value
+    return parameters
+
+#######################################
+def create_retriever(configparser, path, getmaildir, netrc_object):
+    log.debug('  getting retriever\n')
+    retriever_class = get_class(configparser, path, 'retriever', retrievers)
+    retriever_args = {
+        'getmaildir' : getmaildir,
+        **get_parameters(configparser, 'retriever'),
+    }
+    if netrc_object:
+        # add username and password from netrc, as read above
+        netrc_auth = netrc_object.authenticators(
+            retriever_args['server'])
+        if netrc_auth and netrc_auth[0]:
+            retriever_args['username'] = netrc_auth[0]
+        if netrc_auth and netrc_auth[2]:
+            retriever_args['password'] = netrc_auth[2]
+
+    log.debug('    instantiating retriever %s with args %s\n'
+              % (retriever_class.__name__, format_params(retriever_args)))
+
+    return retriever_class(**retriever_args)
+
+#######################################
+def store_password(options, retriever):
+    '''Store the password in a keyring for future use.
+    '''
+    # Need to get the password first, if the user hasn't put
+    # it in the rc file.
+    if retriever.conf.get('password', None) is not None:
+        password = retriever.conf['password']
+    elif retriever.conf.get('password_command', None):
+        # Retrieve from an arbitrary external command
+        password = retriever.run_password_command()
+    else:
+        password = getpass.getpass('Enter password for %s: ' % str(retriever))
+
+    if options.store_keyring:
+        keyring.set_password(
+            retriever.conf['server']
+            ,retriever.conf['username']
+            ,password)
+        log.info('Stored password in Python keyring.  Exiting.\n')
+    else:
+        gnomekeyring.set_network_password_sync(
+            # keyring=None, user, domain=None, server, object=None,
+            # protocol, authtype=None, port=0
+            None, retriever.conf['username'], None,
+            retriever.conf['server'], None, retriever.received_with,
+            None, 0, password
+        )
+        log.info('Stored password in Gnome keyring.  Exiting.\n')
+        if keyring:
+            log.info('... but Gnome keyring will not be used as you have Python keyring installed.\n')
+
+#######################################
+def create_destination(configparser, path):
+    log.debug('  getting destination\n')
+    destination_class = get_class(configparser, path, 'destination', destinations)
+    destination_args = get_parameters(configparser, 'destination')
+    log.debug('    instantiating destination %s with args %s\n'
+              % (destination_class.__name__, format_params(destination_args)))
+    return destination_class(**destination_args)
+
+#######################################
+def create_filters(configparser, path):
+    log.debug('  getting filters\n')
+    _filters = []
+    filtersections =  [
+        section.lower() for section in configparser.sections()
+        if section.lower().startswith('filter')
+    ]
+    filtersections.sort()
+    for section in filtersections:
+        log.debug('    processing filter section %s\n' % section)
+        filter_class = get_class(configparser, path, section, filters, indent='      ')
+        filter_args = get_parameters(configparser, section)
+        log.debug('      instantiating filter %s with args %s\n'
+                  % (filter_class.__name__, format_params(filter_args)))
+        _filters.append(filter_class(**filter_args))
+    return _filters
+
+#######################################
+def load_account(options, path, getmaildir, defaultopt):
+    '''Create the objects for one configuration file and update defaultopt.
+
+    Return (retriever, filters, destination), or None if the retriever
+    cannot be used.
+    '''
+    configparser = read_rcfile(path, defaultopt)
+    read_options(configparser, path, defaultopt)
+
+    # see if a netrc file is configured
+    netrc_object = None
+    if defaultopt['use_netrc']:
+        # informs user via FileNotFoundError, if file is not there
+        netrc_object = netrc.netrc(
+            defaultopt['netrc_file']
+            and expand_user_vars(defaultopt['netrc_file']))
+
+    override_options(options, defaultopt)
+    imap_override = get_imap_override(options, defaultopt)
+
+    # Clear out the ConfigParser defaults before processing further
+    # sections
+    configparser._defaults = {}
+
+    try:
+        retriever = create_retriever(configparser, path, getmaildir, netrc_object)
+        log.debug('    checking retriever configuration for %s\n'
+                  % retriever)
+        for (name, value) in imap_override.items():
+            if name in retriever:
+                retriever.conf[name] = value
+        if 'imap_on_delete' in imap_override and 'imap_on_delete' in retriever:
+            # "Deleting" only sets the given flags.  Other retrievers,
+            # e.g. POP3, have no flags and would really delete.
+            defaultopt['delete'] = True
+
+        retriever.checkconf()
+    except getmailOperationError as o:
+        log.error('Error initializing retriever: %s\n' % o)
+        return None
+
+    # Retriever is okay.  Check if user wants us to store the
+    # password in a Gnome keyring for future use.
+    if (gnomekeyring and options.store_gnome_keyring or
+       keyring and options.store_keyring):
+        store_password(options, retriever)
+        raise SystemExit
+
+    destination = create_destination(configparser, path)
+    _filters = create_filters(configparser, path)
+    return retriever, _filters, destination
+
+#######################################
+def load_configs(options, getmaildir):
+    '''Return the list of accounts for go().
+    '''
+    configs = []
+    for filename in find_rcfiles(options, getmaildir):
+        path = os.path.join(getmaildir,filename)
+        log.debug('processing rcfile %s\n' % path)
+        if not os.path.exists(path):
+            raise getmailOperationError('configuration file %s does '
+                                        'not exist' % path)
+        elif not os.path.isfile(path):
+            raise getmailOperationError('%s is not a file' % path)
+        defaultopt = {name: value for (name, value) in options_defaults.items()
+                      if name != 'rcfile'}
+
+        try:
+            account = load_account(options, path, getmaildir, defaultopt)
+        except ConfigParser.NoSectionError as o:
+            raise getmailConfigurationError(
+                'configuration file %s missing section (%s)' % (path, o)
+            )
+        except ConfigParser.NoOptionError as o:
+            raise getmailConfigurationError(
+                'configuration file %s missing option (%s)' % (path, o)
+            )
+        except (ConfigParser.DuplicateSectionError,
+                ConfigParser.InterpolationError,
+                ConfigParser.MissingSectionHeaderError,
+                ConfigParser.ParsingError) as o:
+            raise getmailConfigurationError(
+                'configuration file %s incorrect (%s)' % (path, o)
+            )
+        except getmailConfigurationError as o:
+            raise getmailConfigurationError(
+                'configuration file %s incorrect (%s)' % (path, o)
+            )
+        if account is None:
+            continue
+        retriever, _filters, destination = account
+
+        defaultopt['verbose'] = min(defaultopt['verbose'], 2)
+
+        if not options.trace and defaultopt['verbose'] == 0:
+            log.clearhandlers()
+            log.addhandler(sys.stderr, logging.WARNING)
+
+        configs.append((os.path.basename(filename), retriever, _filters,
+                        destination, defaultopt.copy()))
+    return configs
+
+#######################################
+def dump_configs(configs):
+    # Override any "verbose = 0" in the config file
+    log.clearhandlers()
+    log.addhandler(sys.stdout, logging.INFO, maxlevel=logging.INFO)
+    log.addhandler(sys.stderr, logging.WARNING)
+    blurb()
+    for (filename, retriever, _filters, destination, configopt) in configs:
+        log.info('getmail configuration:\n')
+        log.info('  getmail version %s\n' % __version__)
+        log.info('  Python version %s\n' % sys.version)
+        log.info('  retriever:  ')
+        retriever.showconf()
+        if _filters:
+            for _filter in _filters:
+                log.info('  filter:  ')
+                _filter.showconf()
+        log.info('  destination:  ')
+        destination.showconf()
+        log.info('  options:\n')
+        for name in sorted(configopt.keys()):
+            log.info('    %s : %s\n' % (name, configopt[name]))
+        log.info('\n')
+
+#######################################
+def main():
+    try:
+        (options, args) = option_parser().parse_args(sys.argv[1:])
         if args:
             raise getmailOperationError('argument(s) unknown %s ; try --help'
                                         % args)
@@ -696,413 +1135,12 @@ The comma (`,`) gets converted to the IMAP flag char `\`.  A lone `,` is "\Seen"
         if options.trace:
             log.clearhandlers()
 
-        s = ''
-        for attr in dir(options):
-            if attr.startswith('_'):
-                continue
-            if s:
-                s += ','
-            s += '%s="%s"' % (attr, pprint.pformat(getattr(options, attr)))
-        log.debug('parsed options:  %s\n' % s)
+        log_options(options)
 
-        if options.getmaildir is None:
-            getmaildir_type = 'Default'
-            xdg_config = os.environ.get('XDG_CONFIG_HOME', os.path.join(os.environ["HOME"], ".config"))
-            getmaildir_xdg = os.path.join(xdg_config, 'getmail')
-            getmaildir_home = os.path.join(os.environ["HOME"], ".getmail")
-            if os.path.exists(getmaildir_xdg):
-                getmaildir = getmaildir_xdg
-            elif os.path.exists(getmaildir_home):
-                getmaildir = getmaildir_home
-            else:
-                raise getmailOperationError(
-                    'Could not find the getmail configuration directory.  mkdir ~/.config/getmail/ '
-                    'or specify an alternate directory with the --getmaildir option.'
-                )
-        else:
-            getmaildir_type = 'Specified'
-            getmaildir = expand_user_vars(options.getmaildir)
-        if not os.path.exists(getmaildir):
-            raise getmailOperationError(
-                '%s config/data dir "%s" does not exist - create '
-                'or specify alternate directory with --getmaildir option'
-                % (getmaildir_type, getmaildir)
-            )
-        if not os.path.isdir(getmaildir):
-            raise getmailOperationError(
-                '%s config/data dir "%s" is not a directory - fix '
-                'or specify alternate directory with --getmaildir option'
-                % (getmaildir_type, getmaildir)
-            )
-        if not os.access(getmaildir, os.W_OK):
-            raise getmailOperationError(
-                '%s config/data dir "%s" is not writable - fix permissions '
-                'or specify alternate directory with --getmaildir option'
-                % (getmaildir_type, getmaildir)
-            )
-
-        if not options.rcfile:
-            if not os.path.exists(
-                os.path.join(getmaildir,options_defaults['rcfile'])):
-                options.rcfile = [x for x in os.listdir(getmaildir) # keep in sync with getmails
-                                  if not x.endswith('~')
-                                  and not x.endswith('#')
-                                  and not x.startswith('oldmail-')
-                                  and not x.startswith('.')
-                                  and not x.endswith('.json')
-                                  and not x.endswith('.swp')
-                                  and not x.endswith('.bak')
-                                  and os.path.isfile(os.path.join(getmaildir,x))
-                                  ]
-            else:
-                options.rcfile.append(options_defaults['rcfile'])
-
-        configs = []
-        for filename in options.rcfile:
-            path = os.path.join(getmaildir,filename)
-            log.debug('processing rcfile %s\n' % path)
-            if not os.path.exists(path):
-                raise getmailOperationError('configuration file %s does '
-                                            'not exist' % path)
-            elif not os.path.isfile(path):
-                raise getmailOperationError('%s is not a file' % path)
-            f = open(path, 'r')
-            defaultopt = {
-                'verbose' : options_defaults['verbose'],
-                'read_all' : options_defaults['read_all'],
-                'delete' : options_defaults['delete'],
-                'delete_after' : options_defaults['delete_after'],
-                'delete_bigger_than' : options_defaults['delete_bigger_than'],
-                'max_message_size' : options_defaults['max_message_size'],
-                'max_messages_per_session' :
-                    options_defaults['max_messages_per_session'],
-                'max_bytes_per_session' :
-                    options_defaults['max_bytes_per_session'],
-                'delivered_to' : options_defaults['delivered_to'],
-                'received' : options_defaults['received'],
-                'logfile' : options_defaults['logfile'],
-                'message_log' : options_defaults['message_log'],
-                'message_log_verbose' : options_defaults['message_log_verbose'],
-                'message_log_syslog' : options_defaults['message_log_syslog'],
-                'fingerprint' : options_defaults['fingerprint'],
-                'use_netrc' : options_defaults['use_netrc'],
-                'netrc_file' : options_defaults['netrc_file'],
-                'to_oldmail_on_each_mail' : options_defaults['to_oldmail_on_each_mail'],
-                'only_oldmail_file' : options_defaults['only_oldmail_file'],
-                'skip_imap_fetch_size' : options_defaults['skip_imap_fetch_size'],
-                'mark_read': options_defaults['mark_read'],
-            }
-            # Python's ConfigParser .getboolean() couldn't handle booleans in
-            # the defaults. Submitted a patch; they fixed it a different way.
-            # But for the extant, unfixed versions, an ugly hack....
-            parserdefaults = defaultopt.copy()
-            for (key, value) in parserdefaults.items():
-                if isinstance(value, bool):
-                    parserdefaults[key] = str(value)
-
-            try:
-                configparser = ConfigParser.RawConfigParser(parserdefaults)
-                try:
-                    configparser.read_file(f)
-                except AttributeError:
-                    configparser.readfp(f)
-                f.close()
-                for option in options_bool:
-                    log.debug('  looking for option %s ... ' % option)
-                    if configparser.has_option('options', option):
-                        log.debug('got "%s"'
-                                  % configparser.get('options', option))
-                        try:
-                            defaultopt[option] = configparser.getboolean(
-                                'options', option
-                            )
-                            log.debug('-> %s' % defaultopt[option])
-                        except ValueError:
-                            raise getmailConfigurationError(
-                                'configuration file %s incorrect (option %s '
-                                'must be boolean, not %s)'
-                                % (path, option,
-                                   configparser.get('options', option))
-                            )
-                    else:
-                        log.debug('not found')
-                    log.debug('\n')
-
-                for option in options_int:
-                    log.debug('  looking for option %s ... ' % option)
-                    if configparser.has_option('options', option):
-                        log.debug(
-                            'got "%s"' % configparser.get('options', option)
-                        )
-                        try:
-                            defaultopt[option] = configparser.getint('options',
-                                                                 option)
-                            log.debug('-> %s' % defaultopt[option])
-                        except ValueError:
-                            raise getmailConfigurationError(
-                                'configuration file %s incorrect (option %s '
-                                'must be integer, not %s)'
-                                % (path, option,
-                                   configparser.get('options', option))
-                            )
-                    else:
-                        log.debug('not found')
-                    log.debug('\n')
-
-                # Message log file
-                for option in options_str:
-                    log.debug('  looking for option %s ... ' % option)
-                    if configparser.has_option('options', option):
-                        log.debug('got "%s"'
-                                  % configparser.get('options', option))
-                        defaultopt[option] = configparser.get('options', option)
-                        log.debug('-> %s' % defaultopt[option])
-                    else:
-                        log.debug('not found')
-                    log.debug('\n')
-                if defaultopt['message_log']:
-                    try:
-                        defaultopt['logfile'] = logfile(defaultopt['message_log'])
-                    except IOError as o:
-                        raise getmailConfigurationError(
-                            'error opening message_log file %s (%s)'
-                            % (defaultopt['message_log'], o)
-                        )
-
-                # see if a netrc file is configured
-                netrc_object = None
-                if defaultopt['use_netrc']:
-                    # informs user via FileNotFoundError, if file is not there
-                    netrc_object = netrc.netrc(
-                        defaultopt['netrc_file']
-                        and expand_user_vars(defaultopt['netrc_file']))
-
-                # Apply overrides from commandline
-                for o in (
-                    'override_read_all',
-                    'override_delete',
-                    'override_verbose',
-                    'override_fingerprint',
-                    'override_to_oldmail_on_each_mail',
-                    'override_only_oldmail_file',
-                    'override_mark_read',
-                ):
-                    val = getattr(options, o)
-                    if val is not None:
-                        option_org = o.split('_',1)[1]
-                        log.debug('overriding option %s from commandline %s\n'
-                                % (option_org, val))
-                        defaultopt[option_org] = val
-                imap_override = {}
-                flags,search = imap_search_flags(options.imap_search_n_set)
-                if defaultopt['mark_read']:
-                    if '\\SEEN' not in {x.upper() for x in flags}:
-                        flags += ['\\SEEN']
-                    if 'UNSEEN' not in {x.upper() for x in search}:
-                        search += ['UNSEEN']
-                if flags:
-                    imap_override['imap_on_delete'] = '('+' '.join(flags)+')'
-                if search:
-                    imap_override['imap_search'] = '('+' '.join(search)+')'
-
-                # Clear out the ConfigParser defaults before processing further
-                # sections
-                configparser._defaults = {}
-
-                # Retriever
-                log.debug('  getting retriever\n')
-                retriever_type = configparser.get('retriever', 'type')
-                log.debug('    type="%s"\n' % retriever_type)
-                retriever_func = getattr(retrievers, retriever_type)
-                if not callable(retriever_func):
-                    raise getmailConfigurationError(
-                        'configuration file %s specifies incorrect '
-                        'retriever type (%s)'
-                        % (path, retriever_type)
-                    )
-                retriever_args = {
-                    'getmaildir' : getmaildir,
-                    'configparser' : configparser,
-                }
-
-                for (name, value) in configparser.items('retriever'):
-                    if name in ('type', 'configparser'):
-                        continue
-                    if name == 'password':
-                        log.debug('    parameter %s=*\n' % name)
-                    else:
-                        log.debug('    parameter %s="%s"\n' % (name, value))
-                    retriever_args[name] = value
-                if netrc_object:
-                    # add username and password from netrc, as read above
-                    netrc_auth = netrc_object.authenticators(
-                        retriever_args['server'])
-                    if netrc_auth and netrc_auth[0]:
-                        retriever_args['username'] = netrc_auth[0]
-                    if netrc_auth and netrc_auth[2]:
-                        retriever_args['password'] = netrc_auth[2]
-
-                log.debug('    instantiating retriever %s with args %s\n'
-                          % (retriever_type, format_params(retriever_args)))
-
-                try:
-                    retriever = retriever_func(**retriever_args)
-                    log.debug('    checking retriever configuration for %s\n'
-                              % retriever)
-                    for (name, value) in imap_override.items():
-                        if name in retriever:
-                            retriever.conf[name] = value
-                    if 'imap_on_delete' in imap_override and 'imap_on_delete' in retriever:
-                        # "Deleting" only sets the given flags.  Other retrievers,
-                        # e.g. POP3, have no flags and would really delete.
-                        defaultopt['delete'] = True
-
-                    retriever.checkconf()
-                except getmailOperationError as o:
-                    log.error('Error initializing retriever: %s\n' % o)
-                    continue
-
-                # Retriever is okay.  Check if user wants us to store the
-                # password in a Gnome keyring for future use.
-                if (gnomekeyring and options.store_gnome_keyring or
-                   keyring and options.store_keyring):
-                    # Need to get the password first, if the user hasn't put
-                    # it in the rc file.
-                    if retriever.conf.get('password', None) is not None:
-                        password = retriever.conf['password']
-                    elif retriever.conf.get('password_command', None):
-                        # Retrieve from an arbitrary external command
-                        password = retriever.run_password_command()
-                    else:
-                        password = getpass.getpass('Enter password for %s: ' % str(retriever))
-
-                    if options.store_keyring:
-                        keyring.set_password(
-                            retriever.conf['server']
-                            ,retriever.conf['username']
-                            ,password)
-                        log.info('Stored password in Python keyring.  Exiting.\n')
-                    else:
-                        gnomekeyring.set_network_password_sync(
-                            # keyring=None, user, domain=None, server, object=None,
-                            # protocol, authtype=None, port=0
-                            None, retriever.conf['username'], None,
-                            retriever.conf['server'], None, retriever.received_with,
-                            None, 0, password
-                        )
-                        log.info('Stored password in Gnome keyring.  Exiting.\n')
-                        if keyring:
-                            log.info('... but Gnome keyring will not be used as you have Python keyring installed.\n')
-                    raise SystemExit
-
-                # Destination
-                log.debug('  getting destination\n')
-                destination_type = configparser.get('destination', 'type')
-                log.debug('    type="%s"\n' % destination_type)
-                destination_func = getattr(destinations, destination_type)
-                if not callable(destination_func):
-                    raise getmailConfigurationError(
-                        'configuration file %s specifies incorrect destination '
-                        'type (%s)'
-                        % (path, destination_type)
-                    )
-                destination_args = {'configparser' : configparser}
-                for (name, value) in configparser.items('destination'):
-                    if name in ('type', 'configparser'):
-                        continue
-                    if name == 'password':
-                        log.debug('    parameter %s=*\n' % name)
-                    else:
-                        log.debug('    parameter %s="%s"\n' % (name, value))
-                    destination_args[name] = value
-                log.debug('    instantiating destination %s with args %s\n'
-                          % (destination_type, format_params(destination_args)))
-                destination = destination_func(**destination_args)
-
-                # Filters
-                log.debug('  getting filters\n')
-                _filters = []
-                filtersections =  [
-                    section.lower() for section in configparser.sections()
-                    if section.lower().startswith('filter')
-                ]
-                filtersections.sort()
-                for section in filtersections:
-                    log.debug('    processing filter section %s\n' % section)
-                    filter_type = configparser.get(section, 'type')
-                    log.debug('      type="%s"\n' % filter_type)
-                    filter_func = getattr(filters, filter_type)
-                    if not callable(filter_func):
-                        raise getmailConfigurationError(
-                            'configuration file %s specifies incorrect filter '
-                            'type (%s)'
-                            % (path, filter_type)
-                        )
-                    filter_args = {'configparser' : configparser}
-                    for (name, value) in configparser.items(section):
-                        if name in ('type', 'configparser'):
-                            continue
-                        if name == 'password':
-                            log.debug('    parameter %s=*\n' % name)
-                        else:
-                            log.debug('    parameter %s="%s"\n' % (name, value))
-                        filter_args[name] = value
-                    log.debug('      instantiating filter %s with args %s\n'
-                              % (filter_type, format_params(filter_args)))
-                    mail_filter = filter_func(**filter_args)
-                    _filters.append(mail_filter)
-
-            except ConfigParser.NoSectionError as o:
-                raise getmailConfigurationError(
-                    'configuration file %s missing section (%s)' % (path, o)
-                )
-            except ConfigParser.NoOptionError as o:
-                raise getmailConfigurationError(
-                    'configuration file %s missing option (%s)' % (path, o)
-                )
-            except (ConfigParser.DuplicateSectionError,
-                    ConfigParser.InterpolationError,
-                    ConfigParser.MissingSectionHeaderError,
-                    ConfigParser.ParsingError) as o:
-                raise getmailConfigurationError(
-                    'configuration file %s incorrect (%s)' % (path, o)
-                )
-            except getmailConfigurationError as o:
-                raise getmailConfigurationError(
-                    'configuration file %s incorrect (%s)' % (path, o)
-                )
-
-            defaultopt['verbose'] = min(defaultopt['verbose'], 2)
-
-            if not options.trace and defaultopt['verbose'] == 0:
-                log.clearhandlers()
-                log.addhandler(sys.stderr, logging.WARNING)
-
-            configs.append((os.path.basename(filename), retriever, _filters,
-                            destination, defaultopt.copy()))
+        configs = load_configs(options, find_getmaildir(options))
 
         if options.dump_config:
-            # Override any "verbose = 0" in the config file
-            log.clearhandlers()
-            log.addhandler(sys.stdout, logging.INFO, maxlevel=logging.INFO)
-            log.addhandler(sys.stderr, logging.WARNING)
-            blurb()
-            for (filename, retriever, _filters, destination, configopt) in configs:
-                log.info('getmail configuration:\n')
-                log.info('  getmail version %s\n' % __version__)
-                log.info('  Python version %s\n' % sys.version)
-                log.info('  retriever:  ')
-                retriever.showconf()
-                if _filters:
-                    for _filter in _filters:
-                        log.info('  filter:  ')
-                        _filter.showconf()
-                log.info('  destination:  ')
-                destination.showconf()
-                log.info('  options:\n')
-                for name in sorted(configopt.keys()):
-                    log.info('    %s : %s\n' % (name, configopt[name]))
-                log.info('\n')
+            dump_configs(configs)
             sys.exit()
 
         # Go!
