@@ -887,30 +887,42 @@ def get_imap_override(options, defaultopt):
     return imap_override
 
 #######################################
-def create_retriever(configparser, path, getmaildir, netrc_object):
-    log.debug('  getting retriever\n')
-    retriever_type = configparser.get('retriever', 'type')
-    log.debug('    type="%s"\n' % retriever_type)
-    retriever_func = getattr(retrievers, retriever_type)
-    if not callable(retriever_func):
+def get_class(configparser, path, section, module, indent='    '):
+    '''Return the class that "type" in the given section refers to.
+    '''
+    class_name = configparser.get(section, 'type')
+    log.debug('%stype="%s"\n' % (indent, class_name))
+    class_ = getattr(module, class_name)
+    if not callable(class_):
         raise getmailConfigurationError(
-            'configuration file %s specifies incorrect '
-            'retriever type (%s)'
-            % (path, retriever_type)
+            'configuration file %s specifies incorrect %s type (%s)'
+            % (path, 'filter' if section.startswith('filter') else section, class_name)
         )
-    retriever_args = {
-        'getmaildir' : getmaildir,
-        'configparser' : configparser,
-    }
+    return class_
 
-    for (name, value) in configparser.items('retriever'):
+#######################################
+def get_parameters(configparser, section):
+    '''Return the parameters in the given section as keyword arguments.
+    '''
+    parameters = {'configparser' : configparser}
+    for (name, value) in configparser.items(section):
         if name in ('type', 'configparser'):
             continue
         if name == 'password':
             log.debug('    parameter %s=*\n' % name)
         else:
             log.debug('    parameter %s="%s"\n' % (name, value))
-        retriever_args[name] = value
+        parameters[name] = value
+    return parameters
+
+#######################################
+def create_retriever(configparser, path, getmaildir, netrc_object):
+    log.debug('  getting retriever\n')
+    retriever_class = get_class(configparser, path, 'retriever', retrievers)
+    retriever_args = {
+        'getmaildir' : getmaildir,
+        **get_parameters(configparser, 'retriever'),
+    }
     if netrc_object:
         # add username and password from netrc, as read above
         netrc_auth = netrc_object.authenticators(
@@ -921,9 +933,9 @@ def create_retriever(configparser, path, getmaildir, netrc_object):
             retriever_args['password'] = netrc_auth[2]
 
     log.debug('    instantiating retriever %s with args %s\n'
-              % (retriever_type, format_params(retriever_args)))
+              % (retriever_class.__name__, format_params(retriever_args)))
 
-    return retriever_func(**retriever_args)
+    return retriever_class(**retriever_args)
 
 #######################################
 def store_password(options, retriever):
@@ -960,27 +972,11 @@ def store_password(options, retriever):
 #######################################
 def create_destination(configparser, path):
     log.debug('  getting destination\n')
-    destination_type = configparser.get('destination', 'type')
-    log.debug('    type="%s"\n' % destination_type)
-    destination_func = getattr(destinations, destination_type)
-    if not callable(destination_func):
-        raise getmailConfigurationError(
-            'configuration file %s specifies incorrect destination '
-            'type (%s)'
-            % (path, destination_type)
-        )
-    destination_args = {'configparser' : configparser}
-    for (name, value) in configparser.items('destination'):
-        if name in ('type', 'configparser'):
-            continue
-        if name == 'password':
-            log.debug('    parameter %s=*\n' % name)
-        else:
-            log.debug('    parameter %s="%s"\n' % (name, value))
-        destination_args[name] = value
+    destination_class = get_class(configparser, path, 'destination', destinations)
+    destination_args = get_parameters(configparser, 'destination')
     log.debug('    instantiating destination %s with args %s\n'
-              % (destination_type, format_params(destination_args)))
-    return destination_func(**destination_args)
+              % (destination_class.__name__, format_params(destination_args)))
+    return destination_class(**destination_args)
 
 #######################################
 def create_filters(configparser, path):
@@ -993,28 +989,11 @@ def create_filters(configparser, path):
     filtersections.sort()
     for section in filtersections:
         log.debug('    processing filter section %s\n' % section)
-        filter_type = configparser.get(section, 'type')
-        log.debug('      type="%s"\n' % filter_type)
-        filter_func = getattr(filters, filter_type)
-        if not callable(filter_func):
-            raise getmailConfigurationError(
-                'configuration file %s specifies incorrect filter '
-                'type (%s)'
-                % (path, filter_type)
-            )
-        filter_args = {'configparser' : configparser}
-        for (name, value) in configparser.items(section):
-            if name in ('type', 'configparser'):
-                continue
-            if name == 'password':
-                log.debug('    parameter %s=*\n' % name)
-            else:
-                log.debug('    parameter %s="%s"\n' % (name, value))
-            filter_args[name] = value
+        filter_class = get_class(configparser, path, section, filters, indent='      ')
+        filter_args = get_parameters(configparser, section)
         log.debug('      instantiating filter %s with args %s\n'
-                  % (filter_type, format_params(filter_args)))
-        mail_filter = filter_func(**filter_args)
-        _filters.append(mail_filter)
+                  % (filter_class.__name__, format_params(filter_args)))
+        _filters.append(filter_class(**filter_args))
     return _filters
 
 #######################################
@@ -1083,31 +1062,8 @@ def load_configs(options, getmaildir):
                                         'not exist' % path)
         elif not os.path.isfile(path):
             raise getmailOperationError('%s is not a file' % path)
-        defaultopt = {
-            'verbose' : options_defaults['verbose'],
-            'read_all' : options_defaults['read_all'],
-            'delete' : options_defaults['delete'],
-            'delete_after' : options_defaults['delete_after'],
-            'delete_bigger_than' : options_defaults['delete_bigger_than'],
-            'max_message_size' : options_defaults['max_message_size'],
-            'max_messages_per_session' :
-                options_defaults['max_messages_per_session'],
-            'max_bytes_per_session' :
-                options_defaults['max_bytes_per_session'],
-            'delivered_to' : options_defaults['delivered_to'],
-            'received' : options_defaults['received'],
-            'logfile' : options_defaults['logfile'],
-            'message_log' : options_defaults['message_log'],
-            'message_log_verbose' : options_defaults['message_log_verbose'],
-            'message_log_syslog' : options_defaults['message_log_syslog'],
-            'fingerprint' : options_defaults['fingerprint'],
-            'use_netrc' : options_defaults['use_netrc'],
-            'netrc_file' : options_defaults['netrc_file'],
-            'to_oldmail_on_each_mail' : options_defaults['to_oldmail_on_each_mail'],
-            'only_oldmail_file' : options_defaults['only_oldmail_file'],
-            'skip_imap_fetch_size' : options_defaults['skip_imap_fetch_size'],
-            'mark_read': options_defaults['mark_read'],
-        }
+        defaultopt = {name: value for (name, value) in options_defaults.items()
+                      if name != 'rcfile'}
 
         try:
             account = load_account(options, path, getmaildir, defaultopt)
