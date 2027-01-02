@@ -437,7 +437,7 @@ Creating a getmail rc file
        specified mail folder must exist; getmail will not create it. Note
        that if you configure getmail not to delete retrieved messages (the
        default behaviour), they will not be moved at all.
-     * cache_uid (string) — With this option the highest imap UID is used as
+     * uid_cache (string) — With this option the highest imap UID is used as
        the starting position when fetching the uid list. An UID is not
        removed any more in the oldmail-file, if it has disappeared on the
        server. If imap_search is non-default, this option is not applied.
