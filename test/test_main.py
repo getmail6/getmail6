@@ -169,6 +169,26 @@ def test_command_line_applies_to_all_files(run, configure):
     assert [account.options['delete'] for account in accounts] == [False, False]
 
 
+@pytest.mark.parametrize('args', [[], ['--quiet']])
+def test_unknown_option_is_reported_but_ignored(run, configure, args):
+    configure(options='deleted = true\ndelete_after = 3\nserver = x')
+    result = run(*args)
+    assert result.code == 0
+    assert result.accounts[0].options['delete'] is False
+    assert result.accounts[0].options['delete_after'] == 3
+    assert 'unknown option "deleted"' in result.err
+    assert 'unknown option "server"' in result.err
+    assert 'delete_after' not in result.err
+
+
+def test_known_options_are_not_reported(run, configure, tmp_path):
+    # also not what is inherited from [DEFAULT]
+    configure(name='rc', options=(
+        'Delete = true\nverbose = 1\nmark_read = false\nmessage_log = '
+        f'{tmp_path}/log'), rest='[DEFAULT]\nsomething = 1\n')
+    assert run('-r', 'rc').err == ''
+
+
 # IMAP search and flags. What they mean for POP3 is not tested here.
 
 @pytest.mark.parametrize(('options', 'args', 'search', 'flags'), [

@@ -853,6 +853,13 @@ def read_rcfile(path, defaults):
 def read_options(configparser, path, defaultopt):
     '''Update defaultopt with the [options] of the configuration file.
     '''
+    known = {*options_bool, *options_int, *options_str, *configparser.defaults()}
+    if configparser.has_section('options'):
+        for option in configparser.options('options'):
+            if option not in known:
+                log.warning('Warning: ignoring unknown option "%s" in [options] of %s\n'
+                            % (option, path))
+
     for option in options_bool:
         log.debug('  looking for option %s ... ' % option)
         if configparser.has_option('options', option):
