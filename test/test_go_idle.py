@@ -14,6 +14,7 @@ from test_go import FakeDestination, FakeRetriever, getmail, make_account
 from getmailcore.exceptions import (
     getmailCredentialError,
     getmailDeliveryError,
+    getmailLoginRefusedError,
     getmailOperationError,
     getmailRetrievalError,
     getmailSessionAbortError,
@@ -238,7 +239,8 @@ def test_expired_access_token_reconnects(run):
 @pytest.mark.parametrize('error', [
     socket.timeout('timed out'), imaplib.IMAP4.abort('BYE'),
     ConnectionResetError(errno.ECONNRESET, 'reset'),
-    getmailCredentialError('bad password'), getmailOperationError('failed')])
+    getmailCredentialError('bad password'), getmailOperationError('failed'),
+    getmailLoginRefusedError('[UNAVAILABLE]')])
 def test_error_after_reconnect_ends_getmail(run, error):
     retriever = IdleRetriever({'a': 1}, idle=[False],
                               script={'initialize': [None, error]})
@@ -247,6 +249,13 @@ def test_error_after_reconnect_ends_getmail(run, error):
     assert destination.delivered == ['a']
     assert retriever.calls == [*START, *IDLE, 'set_new_timestamp',
                                'initialize', 'abort', 'quit']
+
+
+def test_login_refused_at_start_ends_getmail(run):
+    retriever = IdleRetriever(
+        {'a': 1}, script={'initialize': [getmailLoginRefusedError('[UNAVAILABLE]')]})
+    assert not run(retriever)[0]
+    assert retriever.calls == ['initialize', 'abort', 'quit']
 
 
 def test_failed_delivery_ends_getmail(run):
