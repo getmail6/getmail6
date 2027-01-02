@@ -128,6 +128,69 @@ def convert_to_sigint(unused1, unused2):
 signal.signal(signal.SIGTERM, convert_to_sigint)
 
 #######################################
+def decide_retrieve(options, size, timestamp, bytes_retrieved):
+    """Decide whether to retrieve a message.
+
+    timestamp is the time when the message was first seen, None if it is new.
+
+    Returns (True or False, the reason if False).
+    """
+    retrieve = options['read_all'] or timestamp is None
+    reason = 'seen'
+    if options['only_oldmail_file']:
+        retrieve = False
+        reason = 'only oldmail file option'
+    if (options['max_message_size']
+            and size > options['max_message_size']):
+        retrieve = False
+        reason = 'oversized'
+    if (options['max_bytes_per_session']
+            and (bytes_retrieved + size)
+                > options['max_bytes_per_session']):
+        retrieve = False
+        reason = 'would surpass max_bytes_per_session'
+    return retrieve, reason
+
+#######################################
+def decide_delete(options, size, timestamp, retrieved, now):
+    """Decide whether to delete a message from the server.
+
+    timestamp is the time when the message was first seen, None if it is new.
+    retrieved tells whether the message was successfully retrieved just now.
+    """
+    delete = retrieved and options['delete']
+
+    if (options['delete_after'] and timestamp
+            and (now - timestamp) / 86400
+                >= options['delete_after']):
+        log.debug(
+            '    older than %d days (%s seconds), will delete\n'
+            % (options['delete_after'], (now - timestamp))
+        )
+        delete = True
+
+    if options['delete'] and timestamp:
+        log.debug('    will delete\n')
+        delete = True
+
+    if (options['delete_bigger_than']
+            and size > options['delete_bigger_than']):
+        log.debug('    bigger than %d, will delete\n'
+                  % options['delete_bigger_than'])
+        delete = True
+
+    # These must come last, because they overrule everything above.
+    if not retrieved and timestamp is None:
+        # We haven't retrieved this message.  Don't delete it.
+        log.debug('    not yet retrieved, not deleting\n')
+        delete = False
+
+    if options['only_oldmail_file']:
+        delete = False
+
+    return delete
+
+#######################################
 def go(configs, idle_mailbox, only_account=None):  # noqa: C901, PLR0912, PLR0915
     """Main code.
 
@@ -209,8 +272,6 @@ def go(configs, idle_mailbox, only_account=None):  # noqa: C901, PLR0912, PLR091
                 for (idx, msgid) in enumerate(retriever):
                     log.debug('  message %s ...\n' % msgid)
                     idx += 1
-                    retrieve = False
-                    reason = 'seen'
                     delete = False
                     timestamp = retriever.oldmail.get(msgid, None)
                     size = retriever.getmsgsize(msgid)
@@ -219,21 +280,10 @@ def go(configs, idle_mailbox, only_account=None):  # noqa: C901, PLR0912, PLR091
                     if mailbox:
                         info = '[%s] '%mailbox + info
                     logline = '%s msgid %s' % (info, msgid)
-                    if options['read_all'] or timestamp is None:
-                        retrieve = True
+                    retrieve, reason = decide_retrieve(options, size, timestamp,
+                                                       bytes_retrieved)
                     if options['only_oldmail_file']:
                         retriever.delivered(msgid)
-                        retrieve = False
-                        reason = 'only oldmail file option'
-                    if (options['max_message_size']
-                            and size > options['max_message_size']):
-                        retrieve = False
-                        reason = 'oversized'
-                    if (options['max_bytes_per_session']
-                            and (bytes_retrieved + size)
-                                > options['max_bytes_per_session']):
-                        retrieve = False
-                        reason = 'would surpass max_bytes_per_session'
                     try:
                         if retrieve:
                             try:
@@ -292,8 +342,6 @@ def go(configs, idle_mailbox, only_account=None):  # noqa: C901, PLR0912, PLR091
                                     info += (' to %s' % r)
                                 logline += (' delivered to %s' % r)
                                 retriever.delivered(msgid)
-                            if options['delete']:
-                                delete = True
                         else:
                             logline += ' not retrieved (%s)' % reason
                             msgs_skipped += 1
@@ -302,33 +350,7 @@ def go(configs, idle_mailbox, only_account=None):  # noqa: C901, PLR0912, PLR091
                             if oplevel > 1:
                                 info += ' not retrieved (%s)' % reason
 
-                        if (options['delete_after'] and timestamp
-                                and (now - timestamp) / 86400
-                                    >= options['delete_after']):
-                            log.debug(
-                                '    older than %d days (%s seconds), will delete\n'
-                                % (options['delete_after'], (now - timestamp))
-                            )
-                            delete = True
-
-                        if options['delete'] and timestamp:
-                            log.debug('    will delete\n')
-                            delete = True
-
-                        if (options['delete_bigger_than']
-                                and size > options['delete_bigger_than']):
-                            log.debug('    bigger than %d, will delete\n'
-                                      % options['delete_bigger_than'])
-                            delete = True
-
-                        if not retrieve and timestamp is None:
-                            # We haven't retrieved this message.  Don't delete it.
-                            log.debug('    not yet retrieved, not deleting\n')
-                            delete = False
-
-                        if options['only_oldmail_file']:
-                            delete = False
-
+                        delete = decide_delete(options, size, timestamp, retrieve, now)
                         if delete:
                             if retriever.delmsg(msgid):
                                 log.debug('    deleted\n')
