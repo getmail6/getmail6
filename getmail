@@ -191,265 +191,129 @@ def decide_delete(options, size, timestamp, retrieved, now):
     return delete
 
 #######################################
-def go(configs, idle_mailbox, only_account=None):  # noqa: C901, PLR0912, PLR0915
-    """Main code.
+class Account:
+    """Processes one configuration file for go().
 
-    Returns True if all goes well, False if any error condition occurs.
+    failed: whether any error occurred
+    idling: whether the connection is open and can be reused after IDLE
+    idle_mailbox: as given with --idle, None to run only once
     """
-    blurb() # needed by docs/COPYING 2c
-    summary = []
-    errorexit = False
-    idling = False
 
-    if len(configs) > 1 and idle_mailbox is not None:
-        log.info('more than one config file given with --idle, ignoring\n')
-        idle_mailbox = None
+    def __init__(self, config, idle_mailbox):
+        (self.configfile, self.retriever, self.filters, self.destination,
+         self.options) = config
+        self.idle_mailbox = idle_mailbox
+        self.verbose = self.options['verbose'] > 1
+        self.logverbose = self.options['message_log_verbose']
+        self.failed = False
+        self.idling = False
 
-    for (configfile, retriever, _filters, destination, options) in configs:
-        username = retriever.conf.get('username')
-        if only_account and len(only_account) > 0 and username not in only_account:
-            continue
-
+    def is_usable(self):
+        """Check for options that do not work together.
+        """
+        options = self.options
         if options['skip_imap_fetch_size'] and (
                 options['max_message_size'] or
                 options['max_bytes_per_session'] or
                 options['delete_bigger_than']):
             log.error('%s: skipping, because skip_imap_fetch_size not valid with any of '
                     'max_message_size max_bytes_per_session delete_bigger_than.\n'
-                    % retriever)
-            continue
+                    % self.retriever)
+            return False
         if options['read_all'] and not options['delete']:
-            if idle_mailbox is not None:
+            if self.idle_mailbox is not None:
                 # This is a nonsense combination of options; every time the
                 # server returns from IDLE, all messages will be re-retrieved.
                 log.error('%s: IDLE %s, read_all, and not delete - bad '
                           'combination, skipping\n'
-                          % (retriever,idle_mailbox))
-                continue
-            else:
-                # Slightly less nonsensical, but still weird.
-                log.warning('%s: read_all and not delete -- all messages will '
-                            'be retrieved each time getmail is run\n'
-                            % retriever)
+                          % (self.retriever, self.idle_mailbox))
+                return False
+            # Slightly less nonsensical, but still weird.
+            log.warning('%s: read_all and not delete -- all messages will '
+                        'be retrieved each time getmail is run\n'
+                        % self.retriever)
+        return True
 
-        oplevel = options['verbose']
-        logverbose = options['message_log_verbose']
-        now = int(time.time())
-        msgs_retrieved = 0
-        bytes_retrieved = 0
-        msgs_skipped = 0
-        # idling is set to True below once a new session is ready
-        reused_session = idling
-        if options['message_log_syslog']:
+    def process(self):
+        """Retrieve the messages once, then wait in IDLE, if wanted.
+
+        Returns True if this has to be repeated.
+        """
+        self.now = int(time.time())
+        self.msgs_retrieved = 0
+        self.bytes_retrieved = 0
+        self.msgs_skipped = 0
+        if self.options['message_log_syslog']:
             syslog.openlog('getmail', 0, syslog.LOG_MAIL)
+
+        if not self.retrieve():
+            # reconnect immediately
+            return True
+        self.log_result()
+        return self.finish()
+
+    def log_to_file(self, text):
+        if self.options['logfile']:
+            self.options['logfile'].write(text)
+
+    def log_message(self, text, error=False):
+        """Write to the message log: file and/or syslog.
+        """
+        self.log_to_file(text)
+        if self.options['message_log_syslog']:
+            syslog.syslog(syslog.LOG_ERR if error else syslog.LOG_INFO, text)
+
+    def connect(self):
+        log.info('%s:\n' % self.retriever)
+        if self.logverbose:
+            self.log_message('Initializing %s:' % self.retriever)
+        self.retriever.initialize(self.options)
+        self.destination.retriever_info(self.retriever)
+        # session ready for idling
+        self.idling = self.idle_mailbox is not None
+
+    def retrieve(self):
+        """Process all mailboxes and handle the errors that end the session.
+
+        Returns False if the server ended a reused session, which is no error.
+        """
+        # idling is set to True in connect() once a new session is ready
+        reused_session = self.idling
         try:
-            if not idling:
-                log.info('%s:\n' % retriever)
-                logline = 'Initializing %s:' % retriever
-                if options['logfile'] and logverbose:
-                    options['logfile'].write(logline)
-                if options['message_log_syslog'] and logverbose:
-                    syslog.syslog(syslog.LOG_INFO, logline)
-                retriever.initialize(options)
-                destination.retriever_info(retriever)
-                # session ready for idling
-                idling = idle_mailbox is not None
-
-            for mailbox in retriever.mailboxes:
-                if mailbox:
-                    # For POP this is None and uninteresting
-                    log.debug('  checking mailbox %s ...\n' % mailbox)
-                try:
-                    retriever.select_mailbox(mailbox)
-                except getmailMailboxSelectError as o:
-                    errorexit = True
-                    log.info('  mailbox %s not selectable (%s) - verify the '
-                                'mailbox exists and you have sufficient '
-                                'permissions\n' % (mailbox, o))
-                    continue
-                nummsgs = len(retriever)
-                fmtlen = len(str(nummsgs))
-                for (idx, msgid) in enumerate(retriever):
-                    log.debug('  message %s ...\n' % msgid)
-                    idx += 1
-                    delete = False
-                    timestamp = retriever.oldmail.get(msgid, None)
-                    size = retriever.getmsgsize(msgid)
-                    info = ('msg %*d/%*d (%d bytes)'
-                            % (fmtlen, idx, fmtlen, nummsgs, size))
-                    if mailbox:
-                        info = '[%s] '%mailbox + info
-                    logline = '%s msgid %s' % (info, msgid)
-                    retrieve, reason = decide_retrieve(options, size, timestamp,
-                                                       bytes_retrieved)
-                    if options['only_oldmail_file']:
-                        retriever.delivered(msgid)
-                    try:
-                        if retrieve:
-                            try:
-                                msg = retriever.getmsg(msgid)
-                            except (getmailRetrievalError,getmailConfigurationError) as o:
-                                # Check if xoauth2 token was expired
-                                # (Exchange Online only)
-                                if 'AccessTokenExpired' in str(o):
-                                    log.warn('Retrieval error: %s\n' % o)
-                                    idling = False
-                                    break
-                                errorexit = True
-                                log.error(
-                                    'Retrieval error: %s\n'
-                                    'Server for %s is broken; '
-                                    'offered message %s but failed to provide it.  '
-                                    'Please notify the administrator of the '
-                                    'server.  Skipping message...\n'
-                                    % (o, retriever, msgid)
-                                )
-                                continue
-                            msgs_retrieved += 1
-                            bytes_retrieved += size
-                            if oplevel > 1:
-                                info += (' from <%s>'
-                                         % address_no_brackets(msg.sender))
-                                if msg.recipient is not None:
-                                    info += (' to <%s>'
-                                             % address_no_brackets(msg.recipient))
-                            logline += (' from <%s>'
-                                        % address_no_brackets(msg.sender))
-                            if msg.recipient is not None:
-                                logline += (' to <%s>'
-                                            % address_no_brackets(msg.recipient))
-
-                            for mail_filter in _filters:
-                                log.debug('    passing to filter %s\n'
-                                          % mail_filter)
-                                msg = mail_filter.filter_message(msg, retriever)
-                                if msg is None:
-                                    log.debug('    dropped by filter %s\n'
-                                              % mail_filter)
-                                    info += (' dropped by filter %s'
-                                             % mail_filter)
-                                    logline += (' dropped by filter %s'
-                                                % mail_filter)
-                                    retriever.delivered(msgid)
-                                    break
-
-                            if msg is not None:
-                                r = destination.deliver_message(msg,
-                                    options['delivered_to'], options['received']==True and msgid)
-                                log.debug('    delivered to %s\n' % r)
-                                info += ' delivered'
-                                if oplevel > 1:
-                                    info += (' to %s' % r)
-                                logline += (' delivered to %s' % r)
-                                retriever.delivered(msgid)
-                        else:
-                            logline += ' not retrieved (%s)' % reason
-                            msgs_skipped += 1
-                            log.debug('    not retrieving (timestamp %s)\n'
-                                      % timestamp)
-                            if oplevel > 1:
-                                info += ' not retrieved (%s)' % reason
-
-                        delete = decide_delete(options, size, timestamp, retrieve, now)
-                        if delete:
-                            if retriever.delmsg(msgid):
-                                log.debug('    deleted\n')
-                                info += ', deleted'
-                                logline += ', deleted'
-
-                    except getmailDeliveryError as o:
-                        errorexit = True
-                        log.error('Delivery error (%s)\n' % o)
-                        info += ', delivery error (%s)' % o
-                        if options['logfile']:
-                            options['logfile'].write('Delivery error (%s)' % o)
-                        if options['message_log_syslog']:
-                            syslog.syslog(syslog.LOG_ERR,
-                                          'Delivery error (%s)' % o)
-
-                    except getmailFilterError as o:
-                        errorexit = True
-                        log.error('Filter error (%s)\n' % o)
-                        info += ', filter error (%s)' % o
-                        if options['logfile']:
-                            options['logfile'].write('Filter error (%s)' % o)
-                        if options['message_log_syslog']:
-                            syslog.syslog(syslog.LOG_ERR,
-                                          'Filter error (%s)' % o)
-
-                    if (retrieve or delete or oplevel > 1):
-                        log.info('  %s\n' % info)
-                    if options['logfile'] and (retrieve or delete or logverbose):
-                        options['logfile'].write(logline)
-                    if options['message_log_syslog'] and (retrieve or delete
-                                                          or logverbose):
-                        syslog.syslog(syslog.LOG_INFO, logline)
-
-                    if (options['max_messages_per_session']
-                            and msgs_retrieved >=
-                            options['max_messages_per_session']):
-                        log.debug('hit max_messages_per_session (%d), breaking\n'
-                            % options['max_messages_per_session'])
-                        if oplevel > 1:
-                            log.info('  max messages per session (%d)\n'
-                                     % options['max_messages_per_session'])
-                        raise StopIteration('max_messages_per_session %d'
-                                            % options['max_messages_per_session'])
+            if not self.idling:
+                self.connect()
+            for mailbox in self.retriever.mailboxes:
+                self.process_mailbox(mailbox)
 
         except StopIteration:
             pass
 
         except KeyboardInterrupt as o:
-            log.warning('%s: user aborted\n' % configfile)
+            log.warning('%s: user aborted\n' % self.configfile)
             # do not go back to IDLE, but save the state and exit
-            idle_mailbox = None
-            if options['logfile']:
-                options['logfile'].write('user aborted')
+            self.idle_mailbox = None
+            self.log_to_file('user aborted')
 
         except socket.timeout as o:
-            errorexit = True
-            retriever.abort()
-            log.error('%s: timeout (%s)\n' % (configfile, o))
-            if options['logfile']:
-                options['logfile'].write('timeout error (%s)' % o)
+            self.session_failed('timeout', o, 'timeout error')
 
         except (poplib.error_proto, imaplib.IMAP4.abort) as o:
-            errorexit = True
-            retriever.abort()
-            log.error('%s: protocol error (%s)\n' % (configfile, o))
-            if options['logfile']:
-                options['logfile'].write('protocol error (%s)' % o)
+            self.session_failed('protocol error', o)
 
         except socket.gaierror as o:
-            errorexit = True
-            retriever.abort()
-            log.error('%s: error resolving name (%s)\n' % (configfile, o))
-            if options['logfile']:
-                options['logfile'].write('gaierror error (%s)' % o)
+            self.session_failed('error resolving name', o, 'gaierror error')
 
         except socket.error as o:
-            errorexit = True
-            retriever.abort()
-            log.error('%s: socket error (%s)\n' % (configfile, o))
-            if options['logfile']:
-                options['logfile'].write('socket error (%s)' % o)
+            self.session_failed('socket error', o)
 
         except getmailCredentialError as o:
-            errorexit = True
-            retriever.abort()
-            log.error('%s: credential/login error (%s)\n' % (configfile, o))
-            if options['logfile']:
-                options['logfile'].write('credential/login error (%s)' % o)
+            self.session_failed('credential/login error', o)
 
         except getmailLoginRefusedError as o:
-            if idle_mailbox is not None:
-                # There is no session to go back to IDLE with.  Without --idle,
-                # this is no error, as the next run may succeed.
-                errorexit = True
-            retriever.abort()
-            log.error('%s: login refused error (%s)\n' % (configfile, o))
-            if options['logfile']:
-                options['logfile'].write('login refused error (%s)' % o)
+            # Without --idle, this is no error, as the next run may succeed.
+            # With --idle, there is no session to go back to IDLE with.
+            self.session_failed('login refused error', o,
+                                is_error=self.idle_mailbox is not None)
 
         except getmailOperationError as o:
             if reused_session and isinstance(o, getmailSessionAbortError):
@@ -457,112 +321,286 @@ def go(configs, idle_mailbox, only_account=None):  # noqa: C901, PLR0912, PLR091
                 # it is in use.  Reconnect, as after a failed go_idle().  If
                 # this happens in a new session, it is a real error.
                 log.info('%s: session aborted (%s), reconnecting\n'
-                         % (configfile, o))
-                retriever.abort()
-                summary.append(
-                    (retriever, msgs_retrieved, bytes_retrieved, msgs_skipped)
-                )
-                idling = False
-                configs.append(configs[0])
-                continue
-            errorexit = True
-            retriever.abort()
-            log.error('%s: operation error (%s)\n' % (configfile, o))
-            if options['logfile']:
-                options['logfile'].write('getmailOperationError error (%s)' % o)
-            if options['message_log_syslog']:
+                         % (self.configfile, o))
+                self.retriever.abort()
+                self.idling = False
+                return False
+            self.session_failed('operation error', o, 'getmailOperationError error')
+            if self.options['message_log_syslog']:
                 syslog.syslog(syslog.LOG_ERR,
                               'getmailOperationError error (%s)' % o)
 
-        summary.append(
-            (retriever, msgs_retrieved, bytes_retrieved, msgs_skipped)
-        )
+        return True
 
-        if idle_mailbox is not None:
-            log.info('  %d messages (%d bytes) retrieved, %d skipped from %s\n'
-                     % (msgs_retrieved, bytes_retrieved, msgs_skipped, retriever))
-        else:
-            log.info('  %d messages (%d bytes) retrieved, %d skipped\n'
-                     % (msgs_retrieved, bytes_retrieved, msgs_skipped))
-        if options['logfile'] and logverbose:
-            options['logfile'].write(
-                '  %d messages (%d bytes) retrieved, %d skipped\n'
-                % (msgs_retrieved, bytes_retrieved, msgs_skipped)
-            )
-        log.debug('retriever %s finished\n' % retriever)
+    def session_failed(self, description, error, log_description=None, is_error=True):
+        """Abort the session.  log_description is for the message log, if different.
+        """
+        if is_error:
+            self.failed = True
+        self.retriever.abort()
+        log.error('%s: %s (%s)\n' % (self.configfile, description, error))
+        self.log_to_file('%s (%s)' % (log_description or description, error))
+
+    def process_mailbox(self, mailbox):
+        if mailbox:
+            # For POP this is None and uninteresting
+            log.debug('  checking mailbox %s ...\n' % mailbox)
         try:
-            if idle_mailbox is not None and not errorexit and not retriever.supports_idle:
+            self.retriever.select_mailbox(mailbox)
+        except getmailMailboxSelectError as o:
+            self.failed = True
+            log.info('  mailbox %s not selectable (%s) - verify the '
+                        'mailbox exists and you have sufficient '
+                        'permissions\n' % (mailbox, o))
+            return
+        nummsgs = len(self.retriever)
+        fmtlen = len(str(nummsgs))
+        for (idx, msgid) in enumerate(self.retriever, 1):
+            log.debug('  message %s ...\n' % msgid)
+            size = self.retriever.getmsgsize(msgid)
+            info = ('msg %*d/%*d (%d bytes)'
+                    % (fmtlen, idx, fmtlen, nummsgs, size))
+            if mailbox:
+                info = '[%s] '%mailbox + info
+            if not self.process_message(msgid, size, info):
+                break
+
+    def process_message(self, msgid, size, info):
+        """Retrieve, deliver and delete one message, as the options demand.
+
+        info is the beginning of the line to show.
+
+        Returns False if the mailbox cannot be processed further.  Raises
+        StopIteration if no further message may be retrieved in this session.
+        """
+        options = self.options
+        logline = '%s msgid %s' % (info, msgid)
+        delete = False
+        timestamp = self.retriever.oldmail.get(msgid, None)
+        retrieve, reason = decide_retrieve(options, size, timestamp,
+                                           self.bytes_retrieved)
+        if options['only_oldmail_file']:
+            self.retriever.delivered(msgid)
+        try:
+            if retrieve:
+                try:
+                    msg = self.retriever.getmsg(msgid)
+                except (getmailRetrievalError,getmailConfigurationError) as o:
+                    return self.retrieval_failed(msgid, o)
+                self.msgs_retrieved += 1
+                self.bytes_retrieved += size
+                addresses = ' from <%s>' % address_no_brackets(msg.sender)
+                if msg.recipient is not None:
+                    addresses += ' to <%s>' % address_no_brackets(msg.recipient)
+                if self.verbose:
+                    info += addresses
+                logline += addresses
+
+                info_result, log_result = self.deliver(msg, msgid)
+                info += info_result
+                logline += log_result
+                # A dropped message counts as delivered, too.
+                self.retriever.delivered(msgid)
+            else:
+                logline += ' not retrieved (%s)' % reason
+                self.msgs_skipped += 1
+                log.debug('    not retrieving (timestamp %s)\n'
+                          % timestamp)
+                if self.verbose:
+                    info += ' not retrieved (%s)' % reason
+
+            delete = decide_delete(options, size, timestamp, retrieve, self.now)
+            if delete:
+                if self.retriever.delmsg(msgid):
+                    log.debug('    deleted\n')
+                    info += ', deleted'
+                    logline += ', deleted'
+
+        except getmailDeliveryError as o:
+            self.failed = True
+            log.error('Delivery error (%s)\n' % o)
+            info += ', delivery error (%s)' % o
+            self.log_message('Delivery error (%s)' % o, error=True)
+
+        except getmailFilterError as o:
+            self.failed = True
+            log.error('Filter error (%s)\n' % o)
+            info += ', filter error (%s)' % o
+            self.log_message('Filter error (%s)' % o, error=True)
+
+        if (retrieve or delete or self.verbose):
+            log.info('  %s\n' % info)
+        if retrieve or delete or self.logverbose:
+            self.log_message(logline)
+
+        self.check_message_limit()
+        return True
+
+    def retrieval_failed(self, msgid, error):
+        """Returns False if the mailbox cannot be processed further.
+        """
+        # Check if xoauth2 token was expired
+        # (Exchange Online only)
+        if 'AccessTokenExpired' in str(error):
+            log.warn('Retrieval error: %s\n' % error)
+            self.idling = False
+            return False
+        self.failed = True
+        log.error(
+            'Retrieval error: %s\n'
+            'Server for %s is broken; '
+            'offered message %s but failed to provide it.  '
+            'Please notify the administrator of the '
+            'server.  Skipping message...\n'
+            % (error, self.retriever, msgid)
+        )
+        return True
+
+    def check_message_limit(self):
+        """Raises StopIteration if no more messages may be retrieved now.
+        """
+        limit = self.options['max_messages_per_session']
+        if limit and self.msgs_retrieved >= limit:
+            log.debug('hit max_messages_per_session (%d), breaking\n' % limit)
+            if self.verbose:
+                log.info('  max messages per session (%d)\n' % limit)
+            raise StopIteration('max_messages_per_session %d' % limit)
+
+    def deliver(self, msg, msgid):
+        """Pass a message through the filters to the destination.
+
+        Returns what happened to it, as (text for the screen, text for the message log).
+        """
+        for mail_filter in self.filters:
+            log.debug('    passing to filter %s\n'
+                      % mail_filter)
+            msg = mail_filter.filter_message(msg, self.retriever)
+            if msg is None:
+                log.debug('    dropped by filter %s\n'
+                          % mail_filter)
+                text = ' dropped by filter %s' % mail_filter
+                return text, text
+
+        r = self.destination.deliver_message(msg,
+            self.options['delivered_to'], self.options['received']==True and msgid)
+        log.debug('    delivered to %s\n' % r)
+        text = ' delivered to %s' % r
+        return text if self.verbose else ' delivered', text
+
+    def log_result(self):
+        result = ('  %d messages (%d bytes) retrieved, %d skipped'
+                  % (self.msgs_retrieved, self.bytes_retrieved, self.msgs_skipped))
+        if self.idle_mailbox is not None:
+            log.info('%s from %s\n' % (result, self.retriever))
+        else:
+            log.info(result + '\n')
+        if self.logverbose:
+            self.log_to_file(result + '\n')
+        log.debug('retriever %s finished\n' % self.retriever)
+
+    def finish(self):
+        """Wait in IDLE or end the session.
+
+        Returns True if the messages have to be retrieved again after IDLE.
+        """
+        try:
+            if self.idle_mailbox is not None and not self.failed and not self.retriever.supports_idle:
                 log.info('--idle given, but server does not support IDLE\n')
-                idle_mailbox = None
+                self.idle_mailbox = None
 
-            if idle_mailbox == '': # --idle=
-                mailboxes = retriever.conf.get('mailboxes', ('INBOX', ))
+            if self.idle_mailbox == '': # --idle=
+                mailboxes = self.retriever.conf.get('mailboxes', ('INBOX', ))
                 if len(mailboxes) == 0 or  mailboxes == ('ALL', ):
-                    idle_mailbox = 'INBOX'
+                    self.idle_mailbox = 'INBOX'
                 else:
-                    idle_mailbox = mailboxes[0]
+                    self.idle_mailbox = mailboxes[0]
 
+            if self.idle_mailbox and not self.failed and self.wait_in_idle():
+                return True
 
-            if idle_mailbox and not errorexit:
-                # TODO
-                # Okay, so what should really happen here is that when go_idle
-                # returns, getmail should use the *existing* connection to check
-                # for new messages and then call go_idle again once that is
-                # done. The current code layout doesn't lend itself very well to
-                # that since the message download code is coupled with the
-                # connection setup/teardown code.
-                #
-                # Therefore, we do a bit of a hack.
-                # We add the current config back into configs, so that when the
-                # main for loop over configs runs again, it will find the same
-                # config again, and thus download the new messages and then go
-                # back to IDLEing. Since the return value of go_idle changes the
-                # value of idling, a failed connection will cause it to become
-                # False, which will make the main go() loop reconnect, which is
-                # what we want.
-                # Expunge and close the mailbox to  prevent the same messages
-                # being pulled again in some configurations.
-                try:
-                    retriever.close_mailbox()
-                except imaplib.IMAP4.abort as o:
-                    # Treat "abort" exception as temporary failure
-                    log.info('%s: session aborted during close_mailbox (%s)\n'
-                             % (configfile, o))
-                    idling = False
-                try:
-                    if idling:
-                        idling = retriever.go_idle(idle_mailbox)
-                    # Returned from idle
-                    retriever.set_new_timestamp()
-                    configs.append(configs[0])
-                    continue
-                except KeyboardInterrupt as o:
-                    # Because configs isn't appended to, this just means we'll
-                    # quit, which is presumably what the user wanted
-                    # The newline is to clear the ^C shown in terminal
-                    log.info('\n')
-                    pass
-                except socket.error as o:
-                    if o.errno != errno.ECONNRESET:
-                        # Something unexpected happened
-                        raise
-                    #pass
-                    # Just exit after a reset connection.
-
-            retriever.quit()
+            self.retriever.quit()
         except getmailOperationError as o:
-            errorexit = True
+            self.failed = True
             log.debug('%s: operation error during quit (%s)\n'
-                      % (configfile, o))
-            if options['logfile']:
-                options['logfile'].write('%s: operation error during quit (%s)'
-                                         % (configfile, o))
+                      % (self.configfile, o))
+            self.log_to_file('%s: operation error during quit (%s)'
+                             % (self.configfile, o))
+        return False
 
-    if sum([i for (unused, i, unused, unused) in summary]) and oplevel > 1:
-        log.info('Summary:\n')
-        for (retriever, msgs_retrieved, bytes_retrieved, unused) in summary:
-            log.info('Retrieved %d messages (%s bytes) from %s\n'
-                     % (msgs_retrieved, bytes_retrieved, retriever))
+    def wait_in_idle(self):
+        """Wait until the mailbox changes or the connection is lost.
+
+        If the connection still works, it is used for the next retrieval.
+        Otherwise, idling becomes False, so that retrieve() reconnects.
+
+        Returns False if getmail should exit.
+        """
+        # Expunge and close the mailbox to  prevent the same messages
+        # being pulled again in some configurations.
+        try:
+            self.retriever.close_mailbox()
+        except imaplib.IMAP4.abort as o:
+            # Treat "abort" exception as temporary failure
+            log.info('%s: session aborted during close_mailbox (%s)\n'
+                     % (self.configfile, o))
+            self.idling = False
+        try:
+            if self.idling:
+                self.idling = self.retriever.go_idle(self.idle_mailbox)
+            # Returned from idle
+            self.retriever.set_new_timestamp()
+            return True
+        except KeyboardInterrupt as o:
+            # This is presumably what the user wanted
+            # The newline is to clear the ^C shown in terminal
+            log.info('\n')
+        except socket.error as o:
+            if o.errno != errno.ECONNRESET:
+                # Something unexpected happened
+                raise
+            # Just exit after a reset connection.
+        return False
+
+#######################################
+def log_summary(summary):
+    log.info('Summary:\n')
+    for (retriever, msgs_retrieved, bytes_retrieved) in summary:
+        log.info('Retrieved %d messages (%s bytes) from %s\n'
+                 % (msgs_retrieved, bytes_retrieved, retriever))
+
+#######################################
+def go(configs, idle_mailbox, only_account=None):
+    """Main code.
+
+    Returns True if all goes well, False if any error condition occurs.
+    """
+    blurb() # needed by docs/COPYING 2c
+    summary = []
+    errorexit = False
+    verbose = False
+
+    if len(configs) > 1 and idle_mailbox is not None:
+        log.info('more than one config file given with --idle, ignoring\n')
+        idle_mailbox = None
+
+    for config in configs:
+        account = Account(config, idle_mailbox)
+        username = account.retriever.conf.get('username')
+        if only_account and len(only_account) > 0 and username not in only_account:
+            continue
+        if not account.is_usable():
+            continue
+
+        repeat = True
+        while repeat:
+            repeat = account.process()
+            summary.append((account.retriever, account.msgs_retrieved,
+                            account.bytes_retrieved))
+        errorexit = errorexit or account.failed
+        verbose = account.verbose
+
+    if verbose and any(msgs_retrieved for (_, msgs_retrieved, _) in summary):
+        log_summary(summary)
 
     return (not errorexit)
 
