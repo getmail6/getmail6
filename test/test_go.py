@@ -383,3 +383,60 @@ def test_idle_needs_delete_or_only_new_messages(getmail):
     account = make_account(getmail, retriever, FakeDestination(), read_all=True)
     getmail.go([account], 'INBOX')
     assert retriever.calls == []
+
+
+# The decision functions. The tests above cover the same decisions through go().
+
+OLD = 1_000_000_000
+NOW = OLD + 3 * DAY
+
+
+def options_with(getmail, options):
+    return {**getmail.options_defaults, 'read_all': False, **options}
+
+
+@pytest.mark.parametrize(('timestamp', 'bytes_retrieved', 'options', 'reason'), [
+    (None, 0, {}, None),
+    (OLD, 0, {}, 'seen'),
+    (OLD, 0, {'read_all': True}, None),
+    (None, 0, {'only_oldmail_file': True}, 'only oldmail file option'),
+    (None, 0, {'max_message_size': 100}, None),
+    (None, 0, {'max_message_size': 99}, 'oversized'),
+    (None, 50, {'max_bytes_per_session': 150}, None),
+    (None, 51, {'max_bytes_per_session': 150}, 'would surpass max_bytes_per_session'),
+])
+def test_decide_retrieve(getmail, timestamp, bytes_retrieved, options, reason):
+    retrieve, actual_reason = getmail.decide_retrieve(
+        options_with(getmail, options), 100, timestamp, bytes_retrieved)
+    assert retrieve is (reason is None)
+    if not retrieve:
+        assert actual_reason == reason
+
+
+@pytest.mark.parametrize('read_all', [False, True])
+@pytest.mark.parametrize('delete', [False, True])
+@pytest.mark.parametrize('delete_after', [0, 1])
+@pytest.mark.parametrize('delete_bigger_than', [0, 1])
+def test_decide_delete_keeps_what_was_not_retrieved(
+        getmail, read_all, delete, delete_after, delete_bigger_than):
+    """No combination of options may delete a message that is only on the server."""
+    options = options_with(getmail, {
+        'read_all': read_all, 'delete': delete, 'delete_after': delete_after,
+        'delete_bigger_than': delete_bigger_than})
+    assert not getmail.decide_delete(options, 100, None, False, NOW)
+
+
+@pytest.mark.parametrize(('timestamp', 'retrieved', 'options', 'delete'), [
+    (None, True, {}, False),
+    (None, True, {'delete': True}, True),
+    (OLD, False, {'delete': True}, True),
+    (OLD, False, {'delete_after': 3}, True),
+    (OLD + 1, False, {'delete_after': 3}, False),
+    (None, True, {'delete_after': 3}, False),
+    (None, True, {'delete_bigger_than': 99}, True),
+    (None, True, {'delete_bigger_than': 100}, False),
+    (OLD, True, {'delete': True, 'only_oldmail_file': True}, False),
+])
+def test_decide_delete(getmail, timestamp, retrieved, options, delete):
+    assert bool(getmail.decide_delete(options_with(getmail, options), 100,
+                                      timestamp, retrieved, NOW)) is delete
